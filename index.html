@@ -146,6 +146,39 @@
         #zoom-inset canvas{display:block;border-radius:4px;background:#111}
         @media (max-width:600px){#zoom-inset{top:115px;left:10px}}
         .hdr-btn{background:#1a73e8;color:#fff;border:none;padding:8px 16px;border-radius:5px;cursor:pointer;font-weight:bold}
+        /* --- DIALOG UNDUH RENTANG WAKTU (setara RangeDialog di aplikasi native) --- */
+        #range-modal{display:none;position:fixed;inset:0;z-index:250;background:rgba(0,0,0,.6);align-items:center;justify-content:center;padding:10px}
+        #range-modal.show{display:flex}
+        #range-box{background:#222;color:#fff;border:1px solid #444;border-radius:12px;padding:14px 16px;width:min(96vw,780px);max-height:96vh;overflow-y:auto;--ww:46px}
+        #range-box h3{text-align:center;font-size:16px}
+        #range-avail{text-align:center;font-size:12px;color:#bbb;margin-top:4px}
+        #range-cols{display:flex;margin-top:10px}
+        .range-col{flex:1;display:flex;flex-direction:column;align-items:center;min-width:0}
+        .range-col + .range-col{border-left:1px solid rgba(128,128,128,.4)}
+        .range-title{font-weight:bold;font-size:14px;margin-bottom:2px}
+        .wheel-labels,.wheel-row{display:flex;justify-content:center}
+        .wheel-labels span{width:var(--ww);text-align:center;font-size:11px;color:#aaa}
+        .wheel-wrap{position:relative;width:var(--ww);height:96px}
+        .wheel-wrap::after{content:"";position:absolute;left:2px;right:2px;top:32px;height:32px;border-top:1px solid rgba(26,115,232,.9);border-bottom:1px solid rgba(26,115,232,.9);pointer-events:none}
+        .wheel{width:100%;height:100%;overflow-y:scroll;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+        .wheel::-webkit-scrollbar{display:none}
+        .wheel .pad{height:32px}
+        .wheel .it{height:32px;line-height:32px;text-align:center;scroll-snap-align:center;font-size:14px;color:#777;cursor:pointer;user-select:none;-webkit-user-select:none}
+        .wheel .it.sel{color:#fff;font-weight:bold;font-size:16px}
+        #range-quick{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;margin-top:10px;font-size:12px}
+        #range-quick button{border:none;border-radius:6px;padding:7px 11px;font-size:12px;cursor:pointer;background:rgba(128,128,128,.28);color:#a0a0a0}
+        #range-quick button.on{background:#1a73e8;color:#fff}
+        #range-summary{text-align:center;font-size:13px;margin-top:8px;color:#1a73e8;white-space:pre-line;min-height:2.6em}
+        #range-summary.err{color:#d93025}
+        #range-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:10px}
+        #range-actions button{border:none;border-radius:5px;padding:9px 18px;font-weight:bold;cursor:pointer;color:#fff}
+        #range-cancel{background:#555}
+        #range-ok{background:#1a73e8}
+        @media (max-width:600px){
+            #range-cols{flex-direction:column;gap:8px}
+            .range-col + .range-col{border-left:none;border-top:1px solid rgba(128,128,128,.4);padding-top:8px}
+            #range-box{--ww:44px;padding:12px}
+        }
         @media (max-width:600px){
             #ptz-controls{top:auto;bottom:90px;right:10px;padding:8px;transform:scale(.85);transform-origin:bottom right}
             .control-button{width:52px;height:52px}.controls{gap:10px;right:10px;bottom:15px}
@@ -205,6 +238,8 @@
         <p>Menunggu sinyal video...</p>
     </div>
 
+    <div id="range-modal"><div id="range-box"></div></div>
+
     <div id="toast"></div>
     <div id="conn-pill"></div>
     <div id="motion-status" class="hidden">MOTION DETECTED</div>
@@ -230,6 +265,11 @@
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
 
     <script>
+        // --- Pengaturan mute disimpan di browser (setara SharedPreferences di aplikasi native) ---
+        function loadBool(k) { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } }
+        function saveBool(k, v) { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) {} }
+        const K_AUDIO_MUTED = 'cctv_audio_muted', K_BEEP_MUTED = 'cctv_beep_muted', K_REPLAY_MUTED = 'cctv_replay_muted';
+
         const remoteVideoElement = document.getElementById('remote-video');
         const canvasElement = document.getElementById('detection-canvas');
         const videoWrapper = document.getElementById('video-wrapper');
@@ -267,7 +307,9 @@
         let beepInterval = null;
         let beepCount = 0;
         let isBeeping = false;
-        let isBeepMuted = false;
+        let isBeepMuted = loadBool(K_BEEP_MUTED);
+        let beepOsc = null;          // beep yang sedang berbunyi (agar bisa dibungkam seketika saat DVR dibuka)
+        let replayOpen = false;      // DVR terbuka: semua suara live (audio + beep motion) dimute
         
         const firebaseConfig = {
             apiKey: "AIzaSyDJr-6PSzrDEC7J9XfI38g3C_r65x9OlLA",
@@ -288,7 +330,7 @@
         let playGain = null, recDest = null, nextPlayT = 0;
 
         let remoteUser = null; 
-        let isAudioMuted = false;
+        let isAudioMuted = loadBool(K_AUDIO_MUTED);
         let localMonitorAudioTrack = null; 
         let detectionModel = null;
         const objectsToDetect = ['person', 'car', 'motorcycle', 'bus', 'truck'];
@@ -297,6 +339,8 @@
         let mediaRecorder = null;
         let headerChunk = null;      // chunk pertama (header webm), tidak boleh dibuang agar replay tetap valid
         let recordedChunks = [];
+        let recordedTimes = [];      // waktu (ms) selesainya tiap potongan di recordedChunks; tiap potongan = 1 detik
+        let headerTs = 0, trimmed = false;
         let totalBufferSize = 0;
         let dvrTimer = null;
         let replayUrl = null;
@@ -316,7 +360,8 @@
             p.textContent = m[state] || ''; p.classList.toggle('show', !!m[state]);
         }
         function restoreVolume() {
-            if (remoteUser && remoteUser.audioTrack) remoteUser.audioTrack.setVolume(isAudioMuted ? 0 : 100);
+            // audio live dibisukan saat di-mute atau saat DVR terbuka; rekaman DVR (recDest) tetap menerima audio
+            if (playGain) playGain.gain.value = (isAudioMuted || replayOpen) ? 0 : 1;
         }
 
         const speakerOnIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>`;
@@ -331,7 +376,7 @@
         function startDVR() {
             if (!remoteUser || !remoteUser.videoTrack) return;
             if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-            headerChunk = null; recordedChunks = []; totalBufferSize = 0; // sesi rekaman baru
+            headerChunk = null; recordedChunks = []; recordedTimes = []; headerTs = 0; trimmed = false; totalBufferSize = 0; // sesi rekaman baru
             const tracks = [remoteUser.videoTrack.getMediaStreamTrack()];
             if (remoteUser.audioTrack) tracks.push(remoteUser.audioTrack.getMediaStreamTrack());
             const options = { mimeType: 'video/webm; codecs=vp8,opus' };
@@ -346,12 +391,14 @@
         function handleDataAvailable(event) {
             if (!event.data || event.data.size === 0) return;
             totalBufferSize += event.data.size;
-            if (!headerChunk) { headerChunk = event.data; }
+            const now = Date.now();
+            if (!headerChunk) { headerChunk = event.data; headerTs = now; }
             else {
-                recordedChunks.push(event.data);
+                recordedChunks.push(event.data); recordedTimes.push(now);
                 // Circular buffer: buang chunk terlama (header tetap disimpan terpisah)
                 while (totalBufferSize > MAX_BUFFER_SIZE && recordedChunks.length > 1) {
                     totalBufferSize -= recordedChunks.shift().size;
+                    recordedTimes.shift(); trimmed = true;
                 }
             }
             updateRamIndicator();
@@ -371,26 +418,271 @@
         }
 
         // --- FUNGSI REPLAY ---
+        let replayBaseTs = 0;   // waktu rekaman yang sesuai dengan detik 0 pada video replay
+        // rentang rekaman yang tersedia (ms): potongan pertama s/d terakhir
+        function bufferRange() {
+            if (!headerChunk) return null;
+            const oldest = (trimmed && recordedTimes.length ? recordedTimes[0] : headerTs) - 1000;
+            const newest = recordedTimes.length ? recordedTimes[recordedTimes.length - 1] : headerTs;
+            return { oldest, newest };
+        }
+        // DVR terbuka: suara live dimute total (audio streaming + beep motion); ditutup: kembali sesuai pengaturan
+        function setReplayOpen(on) {
+            replayOpen = on;
+            if (on) silenceBeepNow();
+            restoreVolume();
+        }
         function closeReplay() {
+            closeRangeDialog();
             replayVideo.pause(); replayVideo.removeAttribute('src'); replayVideo.load();
             replayOverlay.style.display = 'none';
             if (replayUrl) { URL.revokeObjectURL(replayUrl); replayUrl = null; }
+            setReplayOpen(false);
         }
+        // mute/unmute audio rekaman diingat antar sesi
+        replayVideo.addEventListener('volumechange', () => saveBool(K_REPLAY_MUTED, replayVideo.muted));
         replayBtn.addEventListener('click', () => {
             if (!headerChunk) { toast('Belum ada data rekaman.'); return; }
             if (replayUrl) URL.revokeObjectURL(replayUrl);
             replayUrl = URL.createObjectURL(new Blob([headerChunk, ...recordedChunks], { type: 'video/webm' }));
+            replayBaseTs = bufferRange().oldest;
+            replayVideo.muted = loadBool(K_REPLAY_MUTED);
             replayVideo.src = replayUrl;
             replayOverlay.style.display = 'flex';
+            setReplayOpen(true);
         });
         closeReplayBtn.addEventListener('click', closeReplay);
         document.getElementById('download-replay-btn').addEventListener('click', () => {
-            if (!replayUrl) return;
-            const a = document.createElement('a');
-            a.href = replayUrl; a.download = `rekaman-${new Date().toISOString().replace(/[:.]/g, '-')}.webm`;
-            a.click();
+            openRangeDialog(replayBaseTs + (replayVideo.currentTime || 0) * 1000);
         });
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && replayOverlay.style.display === 'flex') closeReplay(); });
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (rangeModal.classList.contains('show')) { closeRangeDialog(); return; }
+            if (replayOverlay.style.display === 'flex') closeReplay();
+        });
+
+        // ---------------------------------------------------------------- DIALOG UNDUH (rentang waktu)
+        // AWAL (kiri) dan AKHIR (kanan) dipilih dengan roda gulir: tanggal, bulan, tahun, jam, menit, detik.
+        // Pintasan durasi mengatur AKHIR = AWAL + durasi dan terus mengikuti AWAL selama aktif (tombol biru);
+        // memutar roda AKHIR manual melepas pintasan. AWAL tidak boleh lebih lama dari potongan pertama
+        // dan AKHIR tidak boleh lebih baru dari potongan terakhir.
+        const rangeModal = document.getElementById('range-modal');
+        const rangeBox = document.getElementById('range-box');
+        const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        const WH = 32; // tinggi satu baris roda (px)
+        const p2 = (n) => (n < 10 ? '0' : '') + n;
+        const fmtFull = (ms) => { const d = new Date(ms); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
+        const fmtShort = (ms) => { const d = new Date(ms); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
+        function fmtDur(ms) {
+            const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), d = s % 60;
+            return (h > 0 ? h + ' jam ' : '') + (h > 0 || m > 0 ? m + ' mnt ' : '') + d + ' dtk';
+        }
+
+        function makeWheel(onUser) {
+            const wrap = document.createElement('div'); wrap.className = 'wheel-wrap';
+            const el = document.createElement('div'); el.className = 'wheel'; wrap.appendChild(el);
+            const w = { wrap, el, items: [], value: 0 };
+            let timer = null;
+            const clamp = (i) => Math.max(0, Math.min(w.items.length - 1, i));
+            const mark = (i) => {
+                const its = el.querySelectorAll('.it');
+                its.forEach((n, k) => n.classList.toggle('sel', k === i));
+            };
+            w.setItems = (arr, val) => {
+                w.items = arr; el.innerHTML = '';
+                const pad = () => { const p = document.createElement('div'); p.className = 'pad'; return p; };
+                el.appendChild(pad());
+                arr.forEach((t, i) => {
+                    const it = document.createElement('div'); it.className = 'it'; it.textContent = t;
+                    it.addEventListener('click', () => { if (i !== w.value) { w.set(i, true); onUser && onUser(w); } });
+                    el.appendChild(it);
+                });
+                el.appendChild(pad());
+                w.set(val, false);
+            };
+            // putar roda ke indeks i dari kode (bukan dari jari): nilai langsung berubah, gerak roda dianimasikan
+            w.set = (i, smooth) => {
+                i = clamp(i); w.value = i; mark(i);
+                el.scrollTo({ top: i * WH, behavior: smooth ? 'smooth' : 'auto' });
+            };
+            el.addEventListener('scroll', () => {
+                mark(clamp(Math.round(el.scrollTop / WH)));
+                clearTimeout(timer);
+                timer = setTimeout(() => {          // roda berhenti berputar
+                    const j = clamp(Math.round(el.scrollTop / WH));
+                    mark(j);
+                    if (j !== w.value) { w.value = j; onUser && onUser(w); }
+                }, 110);
+            }, { passive: true });
+            return w;
+        }
+
+        function makeRow(title, minYear, maxYear, onUser) {
+            const col = document.createElement('div'); col.className = 'range-col';
+            const t = document.createElement('div'); t.className = 'range-title'; t.textContent = title; col.appendChild(t);
+            const labels = document.createElement('div'); labels.className = 'wheel-labels';
+            const wheels = document.createElement('div'); wheels.className = 'wheel-row';
+            col.appendChild(labels); col.appendChild(wheels);
+            const r = { col };
+            const seq = (a, b, f) => { const o = []; for (let i = a; i <= b; i++) o.push(f ? f(i) : String(i)); return o; };
+            const handler = (w) => { if (w === r.y || w === r.mo) r.fixDays(); onUser(r); };
+            const add = (key, label, items, val) => {
+                const w = makeWheel(handler); r[key] = w;
+                const l = document.createElement('span'); l.textContent = label; labels.appendChild(l);
+                wheels.appendChild(w.wrap); w.items = items; w.pending = val;
+            };
+            add('d', 'Tgl', seq(1, 31), 0);
+            add('mo', 'Bln', MONTHS, 0);
+            add('y', 'Thn', seq(minYear, maxYear), 0);
+            add('h', 'Jam', seq(0, 23, p2), 0);
+            add('mi', 'Mnt', seq(0, 59, p2), 0);
+            add('s', 'Dtk', seq(0, 59, p2), 0);
+            r.minYear = minYear;
+            r.daysIn = () => new Date(r.minYear + r.y.value, r.mo.value + 1, 0).getDate();
+            r.fixDays = () => {                      // jumlah hari mengikuti bulan & tahun
+                const n = r.daysIn();
+                if (r.d.items.length !== n) r.d.setItems(seq(1, n), Math.min(r.d.value, n - 1));
+            };
+            r.init = (ts) => {                       // dipanggil setelah dialog tampil (roda butuh ukuran nyata)
+                const D = new Date(ts);
+                r.y.setItems(r.y.items, Math.max(0, Math.min(maxYear - minYear, D.getFullYear() - minYear)));
+                r.mo.setItems(r.mo.items, D.getMonth());
+                r.d.setItems(seq(1, new Date(D.getFullYear(), D.getMonth() + 1, 0).getDate()), D.getDate() - 1);
+                r.h.setItems(r.h.items, D.getHours());
+                r.mi.setItems(r.mi.items, D.getMinutes());
+                r.s.setItems(r.s.items, D.getSeconds());
+            };
+            r.set = (ts) => {                        // putar semua roda ke waktu ts (dibulatkan ke detik)
+                const D = new Date(ts);
+                r.y.set(Math.max(0, Math.min(maxYear - minYear, D.getFullYear() - minYear)), true);
+                r.mo.set(D.getMonth(), true);
+                r.fixDays();                         // jumlah hari dulu, baru tanggal
+                r.d.set(D.getDate() - 1, true);
+                r.h.set(D.getHours(), true); r.mi.set(D.getMinutes(), true); r.s.set(D.getSeconds(), true);
+            };
+            r.ts = (endOfSecond) => new Date(minYear + r.y.value, r.mo.value, r.d.value + 1, r.h.value, r.mi.value, r.s.value).getTime() + (endOfSecond ? 999 : 0);
+            return r;
+        }
+
+        function closeRangeDialog() { rangeModal.classList.remove('show'); rangeBox.innerHTML = ''; }
+        rangeModal.addEventListener('mousedown', (e) => { if (e.target === rangeModal) closeRangeDialog(); });
+
+        function openRangeDialog(initialFrom) {
+            const info = bufferRange();
+            if (!info) { toast('Belum ada data rekaman.'); return; }
+            const oldest = info.oldest, newest = info.newest;
+            const minSec = Math.floor(oldest / 1000) * 1000, maxSec = Math.floor(newest / 1000) * 1000;
+
+            let from = Math.max(minSec, Math.min(maxSec, Math.floor(initialFrom / 1000) * 1000));
+            let to = Math.min(maxSec, from + 59000);
+            if (to <= from && from > minSec) from = Math.max(minSec, to - 59000);
+
+            rangeBox.innerHTML = '';
+            const h3 = document.createElement('h3'); h3.textContent = 'Unduh — pilih rentang waktu'; rangeBox.appendChild(h3);
+            const avail = document.createElement('div'); avail.id = 'range-avail';
+            avail.textContent = 'Rekaman tersedia: ' + fmtFull(oldest) + '  s/d  ' + fmtFull(newest); rangeBox.appendChild(avail);
+
+            const minYear = new Date(oldest).getFullYear(), maxYear = new Date(newest).getFullYear();
+            let active = 60000;   // pintasan aktif: 0 = tidak ada, -1 = sampai terbaru, selain itu = durasi (ms). Awal: 1 menit.
+            const quick = document.createElement('div'); quick.id = 'range-quick';
+            const summary = document.createElement('div'); summary.id = 'range-summary';
+
+            const onUser = (r) => {
+                if (r === a) syncEnd();                          // pintasan aktif: AKHIR mengikuti AWAL
+                else if (active !== 0) { active = 0; paintQuick(); }   // AKHIR diputar manual: lepas pintasan
+                enforce();
+                if (r === a) syncEnd();
+                refresh();
+            };
+            const a = makeRow('AWAL', minYear, maxYear, onUser);
+            const b = makeRow('AKHIR', minYear, maxYear, onUser);
+            const cols = document.createElement('div'); cols.id = 'range-cols';
+            cols.appendChild(a.col); cols.appendChild(b.col);
+            rangeBox.appendChild(cols);
+
+            const refresh = () => {
+                const f = a.ts(false), t = b.ts(true);
+                if (t <= f) { summary.className = 'err'; summary.textContent = 'Waktu AKHIR harus setelah AWAL'; }
+                else {
+                    summary.className = '';
+                    summary.textContent = 'AWAL ' + fmtFull(f) + '   →   AKHIR ' + fmtFull(b.ts(false)) + '\nDurasi: ' + fmtDur(Math.min(t, newest) - Math.max(f, oldest));
+                }
+            };
+            // tarik roda yang melewati potongan pertama / terakhir
+            const enforce = () => {
+                let changed = false;
+                [a, b].forEach((r) => {
+                    const t = r.ts(false);
+                    if (t < minSec) { r.set(minSec); changed = true; } else if (t > maxSec) { r.set(maxSec); changed = true; }
+                });
+                if (changed) toast('Disesuaikan ke rentang rekaman (awal s/d akhir)');
+            };
+            // AKHIR = AWAL + durasi pintasan (dijepit ke akhir rekaman). true bila terpaksa dipotong.
+            const syncEnd = () => {
+                if (active === 0) return false;
+                const f = a.ts(false);
+                let want, t;
+                if (active < 0) { want = maxSec; t = maxSec; } else { want = f + active - 1000; t = Math.min(maxSec, want); } // detik terakhir ikut terhitung
+                b.set(Math.max(t, Math.min(f, maxSec)));
+                return want > maxSec;
+            };
+
+            const qn = ['1 menit', '5 menit', '15 menit', '30 menit', 'Sampai terbaru'];
+            const qd = [60000, 300000, 900000, 1800000, -1];
+            const qbs = [];
+            const paintQuick = () => qbs.forEach((btn, i) => btn.classList.toggle('on', active !== 0 && qd[i] === active));
+            const qt = document.createElement('span'); qt.textContent = 'Pintasan dari AWAL:'; quick.appendChild(qt);
+            qn.forEach((name, i) => {
+                const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = name;
+                btn.addEventListener('click', () => {
+                    active = qd[i];                              // aktifkan pintasan (tetap ikut AWAL berikutnya)
+                    const clipped = syncEnd();
+                    paintQuick(); refresh();
+                    if (clipped) toast('Rekaman hanya sampai ' + fmtShort(newest) + ' — AKHIR disesuaikan');
+                });
+                qbs.push(btn); quick.appendChild(btn);
+            });
+            rangeBox.appendChild(quick);
+            rangeBox.appendChild(summary);
+
+            const actions = document.createElement('div'); actions.id = 'range-actions';
+            const cancel = document.createElement('button'); cancel.id = 'range-cancel'; cancel.type = 'button'; cancel.textContent = 'Batal';
+            const ok = document.createElement('button'); ok.id = 'range-ok'; ok.type = 'button'; ok.textContent = 'Unduh';
+            cancel.addEventListener('click', closeRangeDialog);
+            ok.addEventListener('click', () => {
+                enforce(); syncEnd();
+                let f = a.ts(false), t = b.ts(true);
+                if (t <= f) { toast('Waktu AKHIR harus setelah AWAL'); return; }
+                f = Math.max(f, oldest); t = Math.min(t, newest);   // tepat di potongan pertama / terakhir
+                if (t <= f) { toast('Tidak ada rekaman pada rentang ini'); return; }
+                if (downloadRange(f, t)) closeRangeDialog();
+            });
+            actions.appendChild(cancel); actions.appendChild(ok); rangeBox.appendChild(actions);
+
+            rangeModal.classList.add('show');                    // tampilkan dulu, baru isi roda (butuh ukuran nyata)
+            a.init(from); b.init(to);
+            enforce(); syncEnd(); paintQuick(); refresh();
+        }
+
+        // Ambil potongan 1 detik yang beririsan dengan [f, t] lalu simpan sebagai file
+        function downloadRange(f, t) {
+            if (!headerChunk) return false;
+            const parts = [headerChunk];   // header WebM selalu disertakan agar berkas valid
+            let n = 0;
+            for (let i = 0; i < recordedChunks.length; i++) {
+                const end = recordedTimes[i];
+                if (end > f && end - 1000 < t) { parts.push(recordedChunks[i]); n++; }
+            }
+            if (n === 0) { toast('Tidak ada rekaman pada rentang ini'); return false; }
+            const url = URL.createObjectURL(new Blob(parts, { type: 'video/webm' }));
+            const stamp = (ms) => { const d = new Date(ms); return `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`; };
+            const a = document.createElement('a');
+            a.href = url; a.download = `rekaman-${stamp(f)}_${stamp(t)}.webm`;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+            toast('Mengunduh ' + fmtDur(t - f) + ' rekaman (.webm)', 3500);
+            return true;
+        }
         window.addEventListener('resize', () => updateControlsState());
 
         // --- LOGIKA ZOOM & PAN ---
@@ -486,7 +778,14 @@
         });
 
         // --- FUNGSI ASLI ---
+        // hentikan beep sekarang juga, termasuk nada yang sedang berbunyi
+        function silenceBeepNow() {
+            stopBeep();
+            if (beepOsc) { try { beepOsc.stop(); } catch (e) {} beepOsc = null; }
+        }
+
         function playBeep() {
+            if (replayOpen) return;
             if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
             const oscillator = audioContext.createOscillator();
             const gainNode = audioContext.createGain();
@@ -498,13 +797,16 @@
             gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
             oscillator.start(audioContext.currentTime);
             oscillator.stop(audioContext.currentTime + 0.5);
+            beepOsc = oscillator;
+            oscillator.onended = () => { if (beepOsc === oscillator) beepOsc = null; };
         }
 
         function startBeep() {
-            if (isBeeping || isBeepMuted) return;
+            if (isBeeping || isBeepMuted || replayOpen) return;
             isBeeping = true;
             beepCount = 0;
             beepInterval = setInterval(() => {
+                if (replayOpen) { stopBeep(); return; }   // DVR terbuka: beep motion dimute
                 if (beepCount >= 10) { stopBeep(); return; }
                 playBeep();
                 beepCount++;
@@ -676,6 +978,7 @@
             playGain = audioContext.createGain();
             recDest = audioContext.createMediaStreamDestination();
             playGain.connect(audioContext.destination);
+            restoreVolume();   // terapkan pengaturan mute yang tersimpan
 
             // Kehadiran monitor: kamera hanya mengirim data jika ada monitor di sini
             db.ref('.info/connected').on('value', (s) => {
@@ -704,11 +1007,12 @@
 
         toggleAudioBtn.addEventListener('click', () => {
             isAudioMuted = !isAudioMuted;
+            saveBool(K_AUDIO_MUTED, isAudioMuted);
             if (!isTalking) restoreVolume();
             updateSpeakerButton();
         });
         toggleBeepBtn.addEventListener('click', () => {
-            isBeepMuted = !isBeepMuted; updateBeepButton();
+            isBeepMuted = !isBeepMuted; saveBool(K_BEEP_MUTED, isBeepMuted); updateBeepButton();
             if (isBeepMuted && isBeeping) stopBeep();
         });
 
@@ -726,7 +1030,7 @@
             if (isTalking) return;
             isTalking = true; const myReq = ++talkReq;
             pushToTalkBtn.classList.add('active');
-            if (remoteUser && remoteUser.audioTrack) remoteUser.audioTrack.setVolume(0);
+            if (playGain) playGain.gain.value = 0;
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
                 if (!isTalking || myReq !== talkReq) { stream.getTracks().forEach(t => t.stop()); return; }
