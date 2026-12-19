@@ -141,6 +141,10 @@
         @keyframes blink{50%{opacity:.55}}
         #replay-overlay{animation:fadeIn .25s}
         @keyframes fadeIn{from{opacity:0}}
+        #zoom-inset{position:fixed;top:125px;left:20px;z-index:15;padding:4px;background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.3);border-radius:8px;opacity:0;transform:scale(.92);transform-origin:top left;pointer-events:none;transition:opacity .25s,transform .25s;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+        #zoom-inset.show{opacity:1;transform:scale(1)}
+        #zoom-inset canvas{display:block;border-radius:4px;background:#111}
+        @media (max-width:600px){#zoom-inset{top:115px;left:10px}}
         .hdr-btn{background:#1a73e8;color:#fff;border:none;padding:8px 16px;border-radius:5px;cursor:pointer;font-weight:bold}
         @media (max-width:600px){
             #ptz-controls{top:auto;bottom:90px;right:10px;padding:8px;transform:scale(.85);transform-origin:bottom right}
@@ -178,6 +182,8 @@
         <div id="ram-text">0 MB / 1 GB</div>
         <div id="duration-text">Durasi: 00:00:00</div>
     </div>
+
+    <div id="zoom-inset"><canvas id="zoom-inset-canvas"></canvas></div>
 
     <div id="video-wrapper">
         <video id="remote-video" autoplay playsinline muted></video>
@@ -407,6 +413,39 @@
             const transformString = `translate(-50%, -50%) scale(${currentZoom}) translate(${currentPanX / currentZoom}px, ${currentPanY / currentZoom}px)`;
             remoteVideoElement.style.transform = transformString;
             canvasElement.style.transform = transformString;
+            const on = currentZoom > 1;
+            insetBox.classList.toggle('show', on);
+            if (on && !insetRaf) insetRaf = requestAnimationFrame(drawInset);
+        }
+
+        // --- INSET: tampilan penuh + kotak area yang sedang di-zoom ---
+        const insetBox = document.getElementById('zoom-inset');
+        const insetCanvas = document.getElementById('zoom-inset-canvas');
+        const insetCtx = insetCanvas.getContext('2d');
+        let insetRaf = null;
+
+        function drawInset() {
+            insetRaf = null;
+            if (currentZoom <= 1) return;
+            const cw = videoWrapper.clientWidth, ch = videoWrapper.clientHeight;
+            const iw = Math.min(160, Math.round(cw * 0.35)), ih = Math.round(iw * ch / cw);
+            if (insetCanvas.width !== iw || insetCanvas.height !== ih) { insetCanvas.width = iw; insetCanvas.height = ih; }
+            const vw = remoteVideoElement.videoWidth, vh = remoteVideoElement.videoHeight;
+            insetCtx.clearRect(0, 0, iw, ih);
+            if (vw && vh) { // gambar dengan crop "cover" yang sama seperti layar utama
+                const sc = Math.max(cw / vw, ch / vh), sw = cw / sc, sh = ch / sc;
+                insetCtx.drawImage(remoteVideoElement, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, iw, ih);
+            }
+            const z = currentZoom;
+            const rw = iw / z, rh = ih / z;
+            const rx = iw * (0.5 - currentPanX / (z * cw)) - rw / 2;
+            const ry = ih * (0.5 - currentPanY / (z * ch)) - rh / 2;
+            insetCtx.fillStyle = 'rgba(0,0,0,0.45)'; // redupkan area di luar jendela
+            insetCtx.beginPath(); insetCtx.rect(0, 0, iw, ih); insetCtx.rect(rx, ry, rw, rh);
+            insetCtx.fill('evenodd');
+            insetCtx.strokeStyle = '#fbbc04'; insetCtx.lineWidth = 2;
+            insetCtx.strokeRect(rx, ry, rw, rh);
+            insetRaf = requestAnimationFrame(drawInset);
         }
 
         zoomSlider.addEventListener('input', (e) => {
