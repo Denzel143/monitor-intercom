@@ -107,8 +107,10 @@ const closeDlg=()=>$('dlg').classList.remove('show');
 // ------------------------------------------------------------ state
 firebase.initializeApp({apiKey:"AIzaSyDJr-6PSzrDEC7J9XfI38g3C_r65x9OlLA",databaseURL:"https://public-database-e58ab-default-rtdb.firebaseio.com",projectId:"public-database-e58ab",appId:"1:595860953738:web:d0ad19f96351191137ab73"});
 const db=firebase.database(),myId=Math.random().toString(36).slice(2);
+window.CAM_SELF=false;
+const SELF_LAN=(window.CAM_SELF&&location.protocol==='http:')?location.host:null;
 let ac=null,started=false,tunnelUrl=null,camIps='',camPort=0,cameraOnline=false,ws=null,connId=0,retry=0,retryT=null;
-let lanMode=false,lanFails=0,lanBadUntil=0,lanIdx=0,fbConnected=false,presenceWanted=true,streaming=false,lastFrameAt=0,info=null;
+let lanMode=false,lanFails=0,lanBadUntil=0,lanIdx=0,fbConnected=false,presenceWanted=false,camInfoLoaded=false,camWaitUntil=Date.now()+4000,probing=false,streaming=false,lastFrameAt=0,info=null;
 let isAudioMuted=loadBool(K_AUD),isBeepMuted=loadBool(K_BEEP),isTalking=false,replayOpen=false;
 const enc=new TextEncoder(),dec=new TextDecoder();
 
@@ -178,26 +180,32 @@ function waitText(){if(!tunnelUrl&&!lanTarget())return'Menunggu URL tunnel dari 
 function showWait(){if(streaming)return;$('waitp').textContent=waitText();$('wait').classList.remove('hidden')}
 function setConn(s){const p=$('pill');p.textContent=s||'';p.classList.toggle('hidden',!s)}
 // Browser tidak bisa membaca subnet; WiFi lokal dicoba langsung (ws://ip:port) bila halaman dibuka lewat http/file.
-// Halaman https memblokir ws:// (mixed content), maka otomatis memakai relay.
-function lanTarget(){if(!camIps||camPort<=0||Date.now()<lanBadUntil||location.protocol==='https:')return null;const l=camIps.split(',').map(s=>s.trim()).filter(Boolean);return l.length?'ws://'+l[lanIdx%l.length]+':'+camPort:null}
+// Halaman https memblokir ws:// (mixed content), maka otomatis memakai relay. Solusi: buka halaman ini dari kamera
+// (http://IP-kamera:8788/) — halaman yang dilayani kamera selalu memakai LAN langsung.
+function lanTarget(){if(Date.now()<lanBadUntil||location.protocol==='https:')return null;if(SELF_LAN)return'ws://'+SELF_LAN;if(!camIps||camPort<=0)return null;const l=camIps.split(',').map(s=>s.trim()).filter(Boolean);return l.length?'ws://'+l[lanIdx%l.length]+':'+camPort:null}
 function setPresence(on){presenceWanted=on;if(!fbConnected)return;const r=db.ref('cctv/monitors/'+myId);if(on){r.onDisconnect().remove();r.set({ts:firebase.database.ServerValue.TIMESTAMP})}else r.remove()}
 function closeWs(){connId++;if(ws){const w=ws;ws=null;w.onclose=w.onerror=w.onmessage=w.onopen=null;try{w.close()}catch(e){}}remote.reset()}
 function retrySoon(){if(!started)return;retry++;clearTimeout(retryT);retryT=setTimeout(connectWs,Math.min(1000*retry,10000))}
-function connectWs(){clearTimeout(retryT);if(!started)return;const lan=lanTarget();if(!lan&&!tunnelUrl){retryT=setTimeout(connectWs,3000);return}
+function connectWs(){clearTimeout(retryT);if(!started)return;const lan=lanTarget();if(!lan&&!camInfoLoaded&&Date.now()<camWaitUntil){retryT=setTimeout(connectWs,300);return}if(!lan&&!tunnelUrl){retryT=setTimeout(connectWs,3000);return}
  closeWs();const id=connId,useLan=!!lan;let w;
  try{w=new WebSocket((useLan?lan:tunnelUrl.replace(/\/+$/,'').replace(/^http/i,'ws'))+'/ws?role=monitor')}catch(e){retrySoon();return}
  ws=w;w.binaryType='arraybuffer';lanMode=useLan;setPresence(!useLan);setConn(useLan?'Menyambung ke kamera (WiFi)…':'Menyambung…');showWait();
  const to=useLan?setTimeout(()=>{if(ws===w&&w.readyState!==1)try{w.close()}catch(e){}},4000):0;
- w.onopen=()=>{if(connId!==id)return;clearTimeout(to);retry=0;if(useLan)lanFails=0;setConn('');showWait();remote.cmd('info');if(pending){const p=pending;pending=null;p()}};
+ w.onopen=()=>{if(connId!==id)return;clearTimeout(to);retry=0;if(useLan){lanFails=0;cameraOnline=true}setConn('');showWait();remote.cmd('info');if(pending){const p=pending;pending=null;p()}};
  w.onmessage=e=>{if(connId!==id||typeof e.data==='string'||e.data.byteLength<2)return;const t=new Uint8Array(e.data,0,1)[0];if(t===1)onVideo(e.data);else if(t===2)onCamAudio(e.data);else if(t>=5&&t<=7)remote.onMessage(e.data)};
- w.onclose=()=>{clearTimeout(to);if(connId!==id)return;if(lanMode){lanFails++;lanIdx++;lanBadUntil=Date.now()+Math.min(30000*2**Math.min(lanFails-1,5),600000);lanMode=false}
+ w.onclose=()=>{clearTimeout(to);if(connId!==id)return;if(lanMode){lanFails++;lanIdx++;if(lanFails>=2)lanBadUntil=Date.now()+Math.min(10000*2**Math.min(lanFails-2,4),120000);lanMode=false}
   ws=null;remote.reset();setConn('Menyambung ulang…');if(streaming)onStreamEnd();showWait();retrySoon()};w.onerror=()=>{}}
 function listen(){
- db.ref('.info/connected').on('value',s=>{fbConnected=!!s.val();if(fbConnected&&presenceWanted)setPresence(true)});
+ db.ref('.info/connected').on('value',s=>{fbConnected=!!s.val();if(fbConnected)setPresence(presenceWanted)});
  db.ref('cctv/tunnel').on('value',s=>{const v=s.val(),u=(v&&v.url)||null;if(u===tunnelUrl)return;tunnelUrl=u;retry=0;if(lanMode&&ws){showWait();return}closeWs();if(streaming)onStreamEnd();if(u||lanTarget())connectWs();showWait()});
- db.ref('cctv/camera').on('value',s=>{cameraOnline=s.exists();const v=s.val()||{},ni=v.ip||'',np=+v.port||0,ch=ni!==camIps||np!==camPort;camIps=ni;camPort=np;
+ db.ref('cctv/camera').on('value',s=>{camInfoLoaded=true;cameraOnline=s.exists()||(lanMode&&!!ws&&ws.readyState===1);const v=s.val()||{},ni=v.ip||'',np=+v.port||0,ch=ni!==camIps||np!==camPort;camIps=ni;camPort=np;
   if(!cameraOnline&&streaming)onStreamEnd();if(ch&&started){lanBadUntil=0;lanFails=0;if(lanTarget()&&(!ws||!lanMode))connectWs()}showWait()});
- setInterval(()=>{if(streaming&&Date.now()-lastFrameAt>5000){onStreamEnd();showWait()}},1000)}
+ let pt=0;setInterval(()=>{if(streaming&&Date.now()-lastFrameAt>5000){onStreamEnd();showWait()}if(started&&ws&&!lanMode&&camInfoLoaded&&++pt>=8){pt=0;probeLan()}},1000)}
+// uji LAN dengan WebSocket percobaan: relay tidak diputus sebelum LAN terbukti bisa
+function probeLan(){if(probing)return;const t=lanTarget();if(!t)return;probing=true;let done=false,w;
+ const fin=ok=>{if(done)return;done=true;probing=false;try{w.close()}catch(e){}if(ok){if(started&&ws&&!lanMode)connectWs()}else{lanFails++;lanIdx++;lanBadUntil=Date.now()+Math.min(10000*2**Math.min(lanFails-1,4),120000)}};
+ try{w=new WebSocket(t+'/ws?role=probe')}catch(e){probing=false;return}
+ w.onopen=()=>fin(true);w.onerror=()=>fin(false);w.onclose=()=>fin(false);setTimeout(()=>fin(false),3000)}
 window.addEventListener('pagehide',()=>{try{db.ref('cctv/monitors/'+myId).remove()}catch(e){}});
 
 // ------------------------------------------------------------ panel info + baterai
