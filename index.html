@@ -129,6 +129,24 @@
         #replay-video-container { flex: 1; display: flex; justify-content: center; align-items: center; background: #111; }
         #replay-video { max-width: 100%; max-height: 100%; }
         
+
+        #toast{position:fixed;left:50%;bottom:100px;transform:translate(-50%,20px);background:rgba(20,20,20,.92);color:#fff;padding:10px 18px;border-radius:20px;z-index:300;opacity:0;pointer-events:none;transition:.25s;font-size:14px}
+        #toast.show{opacity:1;transform:translate(-50%,0)}
+        #conn-pill{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:rgba(251,188,4,.92);color:#000;padding:6px 14px;border-radius:16px;z-index:20;font-size:13px;font-weight:bold;opacity:0;pointer-events:none;transition:opacity .3s}
+        #conn-pill.show{opacity:1}
+        #ptz-controls,#memory-indicator,.control-button,.status-message{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+        .control-button{touch-action:none;user-select:none;-webkit-user-select:none;transition:background-color .2s,transform .15s}
+        .control-button:active{transform:scale(.93)}
+        #motion-status{animation:blink 1s infinite}
+        @keyframes blink{50%{opacity:.55}}
+        #replay-overlay{animation:fadeIn .25s}
+        @keyframes fadeIn{from{opacity:0}}
+        .hdr-btn{background:#1a73e8;color:#fff;border:none;padding:8px 16px;border-radius:5px;cursor:pointer;font-weight:bold}
+        @media (max-width:600px){
+            #ptz-controls{top:auto;bottom:90px;right:10px;padding:8px;transform:scale(.85);transform-origin:bottom right}
+            .control-button{width:52px;height:52px}.controls{gap:10px;right:10px;bottom:15px}
+            #memory-indicator{min-width:140px;top:10px;left:10px}#motion-status{bottom:80px;left:10px}
+        }
     </style>
 </head>
 <body>
@@ -169,7 +187,7 @@
     <div id="replay-overlay">
         <div id="replay-header">
             <div id="replay-title">Replay Mode (Rekaman Latar Belakang Tetap Berjalan)</div>
-            <button id="close-replay-btn">Tutup & Kembali ke Live</button>
+            <div style="display:flex;gap:10px"><button id="download-replay-btn" class="hdr-btn">Unduh</button><button id="close-replay-btn">Tutup & Kembali ke Live</button></div>
         </div>
         <div id="replay-video-container">
             <video id="replay-video" controls autoplay></video>
@@ -181,6 +199,8 @@
         <p>Menunggu sinyal video...</p>
     </div>
 
+    <div id="toast"></div>
+    <div id="conn-pill"></div>
     <div id="motion-status" class="hidden">MOTION DETECTED</div>
 
     <div class="controls">
@@ -199,8 +219,8 @@
     <canvas id="motion-comparison-canvas" style="display:none;"></canvas>
 
     <script src="https://download.agora.io/sdk/release/AgoraRTC_N-4.20.2.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
 
     <script>
         const remoteVideoElement = document.getElementById('remote-video');
@@ -255,9 +275,29 @@
 
         // --- VARIABLES DVR / RECORDING ---
         let mediaRecorder = null;
-        let recordedChunks = []; // Buffer Video
+        let headerChunk = null;      // chunk pertama (header webm), tidak boleh dibuang agar replay tetap valid
+        let recordedChunks = [];
         let totalBufferSize = 0;
-        const MAX_BUFFER_SIZE = 1 * 1024 * 1024 * 1024; // 1 GB (byte)
+        let dvrTimer = null;
+        let replayUrl = null;
+        const MAX_BUFFER_SIZE = 1 * 1024 * 1024 * 1024; // 1 GB
+        let detecting = false;
+        let isTalking = false;
+        let talkReq = 0;
+
+        function toast(msg, ms = 2500) {
+            const t = document.getElementById('toast');
+            t.textContent = msg; t.classList.add('show');
+            clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), ms);
+        }
+        function setConn(state) {
+            const p = document.getElementById('conn-pill');
+            const m = { CONNECTING: 'Menyambung…', RECONNECTING: 'Menyambung ulang…', DISCONNECTING: 'Memutus…', DISCONNECTED: 'Terputus' };
+            p.textContent = m[state] || ''; p.classList.toggle('show', !!m[state]);
+        }
+        function restoreVolume() {
+            if (remoteUser && remoteUser.audioTrack) remoteUser.audioTrack.setVolume(isAudioMuted ? 0 : 100);
+        }
 
         const speakerOnIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>`;
         const speakerOffIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>`;
@@ -265,51 +305,45 @@
         const bellOffIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.73 21a2 2 0 0 1-3.46 0"></path><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M1 1l22 22"></path></svg>`;
 
         // --- FUNGSI DVR RECORDING ---
-        function startDVR(videoTrack, audioTrack) {
-            const tracks = [videoTrack.getMediaStreamTrack()];
-            if (audioTrack) {
-                tracks.push(audioTrack.getMediaStreamTrack());
-            }
-            const stream = new MediaStream(tracks);
+        // Video & audio bisa datang di event berbeda: tunggu sebentar agar keduanya masuk satu rekaman
+        function scheduleDVR() { clearTimeout(dvrTimer); dvrTimer = setTimeout(startDVR, 700); }
 
+        function startDVR() {
+            if (!remoteUser || !remoteUser.videoTrack) return;
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+            headerChunk = null; recordedChunks = []; totalBufferSize = 0; // sesi rekaman baru
+            const tracks = [remoteUser.videoTrack.getMediaStreamTrack()];
+            if (remoteUser.audioTrack) tracks.push(remoteUser.audioTrack.getMediaStreamTrack());
             const options = { mimeType: 'video/webm; codecs=vp8,opus' };
-            if (!MediaRecorder.isTypeSupported(options.mimeType)) {
-                console.warn("VP8/Opus tidak didukung, menggunakan default.");
-                delete options.mimeType;
-            }
-
-            mediaRecorder = new MediaRecorder(stream, options);
+            if (!MediaRecorder.isTypeSupported(options.mimeType)) delete options.mimeType;
+            try {
+                mediaRecorder = new MediaRecorder(new MediaStream(tracks), options);
+            } catch (e) { toast('DVR gagal dimulai'); return; }
             mediaRecorder.ondataavailable = handleDataAvailable;
-            mediaRecorder.start(1000); // 1 Detik per chunk
-            console.log("DVR Recording dimulai...");
+            mediaRecorder.start(1000);
         }
 
         function handleDataAvailable(event) {
-            if (event.data && event.data.size > 0) {
+            if (!event.data || event.data.size === 0) return;
+            totalBufferSize += event.data.size;
+            if (!headerChunk) { headerChunk = event.data; }
+            else {
                 recordedChunks.push(event.data);
-                totalBufferSize += event.data.size;
-
-                // Circular Buffer: Hapus data terlama jika > 1GB
-                while (totalBufferSize > MAX_BUFFER_SIZE && recordedChunks.length > 0) {
-                    const removedChunk = recordedChunks.shift(); 
-                    totalBufferSize -= removedChunk.size;
+                // Circular buffer: buang chunk terlama (header tetap disimpan terpisah)
+                while (totalBufferSize > MAX_BUFFER_SIZE && recordedChunks.length > 1) {
+                    totalBufferSize -= recordedChunks.shift().size;
                 }
-
-                updateRamIndicator();
             }
+            updateRamIndicator();
         }
 
         function updateRamIndicator() {
-            // Update Bar RAM
             const sizeInMB = (totalBufferSize / (1024 * 1024)).toFixed(1);
             ramText.innerText = `${sizeInMB} MB / 1024 MB`;
             const percentage = Math.min((totalBufferSize / MAX_BUFFER_SIZE) * 100, 100);
             ramBarFill.style.width = `${percentage}%`;
-            if (percentage > 90) ramBarFill.style.backgroundColor = '#d93025'; 
-            else ramBarFill.style.backgroundColor = '#4CAF50';
-
-            // Update Teks Durasi (Estimasi 1 chunk ~= 1 detik karena start(1000))
-            const totalSeconds = recordedChunks.length;
+            ramBarFill.style.backgroundColor = percentage > 90 ? '#d93025' : '#4CAF50';
+            const totalSeconds = recordedChunks.length + (headerChunk ? 1 : 0);
             const h = Math.floor(totalSeconds / 3600).toString().padStart(2, '0');
             const m = Math.floor((totalSeconds % 3600) / 60).toString().padStart(2, '0');
             const s = (totalSeconds % 60).toString().padStart(2, '0');
@@ -317,22 +351,27 @@
         }
 
         // --- FUNGSI REPLAY ---
+        function closeReplay() {
+            replayVideo.pause(); replayVideo.removeAttribute('src'); replayVideo.load();
+            replayOverlay.style.display = 'none';
+            if (replayUrl) { URL.revokeObjectURL(replayUrl); replayUrl = null; }
+        }
         replayBtn.addEventListener('click', () => {
-            if (recordedChunks.length === 0) {
-                alert("Belum ada data rekaman.");
-                return;
-            }
-            const blob = new Blob(recordedChunks, { type: 'video/webm' });
-            const url = URL.createObjectURL(blob);
-            replayVideo.src = url;
+            if (!headerChunk) { toast('Belum ada data rekaman.'); return; }
+            if (replayUrl) URL.revokeObjectURL(replayUrl);
+            replayUrl = URL.createObjectURL(new Blob([headerChunk, ...recordedChunks], { type: 'video/webm' }));
+            replayVideo.src = replayUrl;
             replayOverlay.style.display = 'flex';
         });
-
-        closeReplayBtn.addEventListener('click', () => {
-            replayVideo.pause();
-            replayVideo.src = ""; 
-            replayOverlay.style.display = 'none';
+        closeReplayBtn.addEventListener('click', closeReplay);
+        document.getElementById('download-replay-btn').addEventListener('click', () => {
+            if (!replayUrl) return;
+            const a = document.createElement('a');
+            a.href = replayUrl; a.download = `rekaman-${new Date().toISOString().replace(/[:.]/g, '-')}.webm`;
+            a.click();
         });
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && replayOverlay.style.display === 'flex') closeReplay(); });
+        window.addEventListener('resize', () => updateControlsState());
 
         // --- LOGIKA ZOOM & PAN ---
         let currentZoom = 1;
@@ -432,13 +471,8 @@
         }
 
         async function loadDetectionModel() {
-            try {
-                statusMessage.innerHTML += "<p>Memuat model AI...</p>";
-                detectionModel = await cocoSsd.load();
-                statusMessage.innerHTML = "<h2>Monitor Penerima</h2><p>Menunggu sinyal video dari kamera...</p>";
-            } catch (err) {
-                console.error("Gagal memuat model:", err);
-            }
+            try { detectionModel = await cocoSsd.load(); }
+            catch (err) { console.error("Gagal memuat model:", err); toast('Model AI gagal dimuat (deteksi objek nonaktif)'); }
         }
 
         function detectMotion() {
@@ -467,61 +501,63 @@
             lastFrameData = currentFrame;
         }
 
-        async function runDetectionAndMotion() {
-            if (!detectionModel || remoteVideoElement.readyState < 3) {
-                requestAnimationFrame(runDetectionAndMotion);
-                return;
-            }
-            detectMotion();
-            const predictions = await detectionModel.detect(remoteVideoElement);
-            const ctx = canvasElement.getContext('2d');
-            canvasElement.width = remoteVideoElement.videoWidth;
-            canvasElement.height = remoteVideoElement.videoHeight;
-            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-
-            predictions.forEach(prediction => {
-                if (objectsToDetect.includes(prediction.class) && prediction.score > 0.6) {
-                    const [x, y, width, height] = prediction.bbox;
-                    ctx.strokeStyle = '#FF0000'; ctx.lineWidth = 4;
-                    ctx.fillStyle = '#FF0000'; ctx.font = '18px Arial';
-                    ctx.strokeRect(x, y, width, height);
-                    ctx.fillText(`${prediction.class} (${Math.round(prediction.score * 100)}%)`, x, y > 20 ? y - 5 : y + height + 20);
+        function runDetectionAndMotion() {
+            if (detecting) return; // cegah loop ganda
+            detecting = true;
+            const loop = async () => {
+                if (!remoteUser) { detecting = false; return; }
+                if (remoteVideoElement.readyState < 3) { setTimeout(loop, 500); return; }
+                detectMotion();
+                if (detectionModel) {
+                    try {
+                        const predictions = await detectionModel.detect(remoteVideoElement);
+                        const vw = remoteVideoElement.videoWidth, vh = remoteVideoElement.videoHeight;
+                        if (canvasElement.width !== vw || canvasElement.height !== vh) { canvasElement.width = vw; canvasElement.height = vh; }
+                        const ctx = canvasElement.getContext('2d');
+                        ctx.clearRect(0, 0, vw, vh);
+                        predictions.forEach(p => {
+                            if (objectsToDetect.includes(p.class) && p.score > 0.6) {
+                                const [x, y, w, h] = p.bbox;
+                                ctx.strokeStyle = '#FF0000'; ctx.lineWidth = 4;
+                                ctx.fillStyle = '#FF0000'; ctx.font = '18px Arial';
+                                ctx.strokeRect(x, y, w, h);
+                                ctx.fillText(`${p.class} (${Math.round(p.score * 100)}%)`, x, y > 20 ? y - 5 : y + h + 20);
+                            }
+                        });
+                    } catch (e) { console.error(e); }
                 }
-            });
-            requestAnimationFrame(runDetectionAndMotion);
+                setTimeout(loop, 200); // ~5x per detik, hemat CPU
+            };
+            loop();
         }
 
         async function startListening() {
+            client.on("connection-state-change", (cur) => setConn(cur));
             client.on("user-published", async (user, mediaType) => {
-                await client.subscribe(user, mediaType);
-                remoteUser = user; 
-                
+                try { await client.subscribe(user, mediaType); } catch (e) { console.error(e); return; }
+                remoteUser = user;
                 if (mediaType === "video") {
                     statusMessage.classList.add('hidden');
-                    user.videoTrack.play(remoteVideoElement);
-                    
-                    startDVR(user.videoTrack, user.audioTrack);
-
-                    remoteVideoElement.onloadedmetadata = () => {
-                        runDetectionAndMotion();
-                        updateControlsState();
-                    };
+                    remoteVideoElement.srcObject = new MediaStream([user.videoTrack.getMediaStreamTrack()]);
+                    remoteVideoElement.onloadedmetadata = () => { runDetectionAndMotion(); updateControlsState(); };
+                    remoteVideoElement.play().catch(() => {});
                 }
                 if (mediaType === "audio") {
                     user.audioTrack.play();
-                    user.audioTrack.setVolume(isAudioMuted ? 0 : 100);
+                    user.audioTrack.setVolume(isAudioMuted || isTalking ? 0 : 100);
                 }
+                scheduleDVR();
             });
             client.on("user-unpublished", (user, mediaType) => {
-                if (mediaType === 'video') {
-                    if(mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-                    remoteVideoElement.srcObject = null;
-                    const ctx = canvasElement.getContext('2d');
-                    ctx.clearRect(0, 0, canvasElement.width, canvasElement.height);
-                    lastFrameData = null;
-                    remoteUser = null;
-                    statusMessage.classList.remove('hidden');
-                }
+                if (mediaType !== 'video') return;
+                clearTimeout(dvrTimer);
+                if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); // rekaman lama tetap bisa di-replay
+                remoteVideoElement.srcObject = null;
+                canvasElement.getContext('2d').clearRect(0, 0, canvasElement.width, canvasElement.height);
+                lastFrameData = null; remoteUser = null;
+                stopBeep(); motionStatusElement.classList.add('hidden');
+                statusMessage.innerHTML = "<h2>Monitor Penerima</h2><p>Sinyal kamera terputus. Menunggu...</p>";
+                statusMessage.classList.remove('hidden');
             });
             try {
                 await client.join(APP_ID, CHANNEL, TOKEN, null);
@@ -531,51 +567,53 @@
         }
 
         toggleAudioBtn.addEventListener('click', () => {
-            if (!remoteUser || !remoteUser.audioTrack) return;
             isAudioMuted = !isAudioMuted;
-            remoteUser.audioTrack.setVolume(isAudioMuted ? 0 : 100);
+            if (!isTalking) restoreVolume();
             updateSpeakerButton();
         });
-
         toggleBeepBtn.addEventListener('click', () => {
             isBeepMuted = !isBeepMuted; updateBeepButton();
             if (isBeepMuted && isBeeping) stopBeep();
         });
 
+        // --- Push-to-talk (anti-race: tombol dilepas sebelum mikrofon siap) ---
         const startTalk = async () => {
-            if (localMonitorAudioTrack) return; 
+            if (isTalking) return;
+            isTalking = true; const myReq = ++talkReq;
             pushToTalkBtn.classList.add('active');
+            if (remoteUser && remoteUser.audioTrack) remoteUser.audioTrack.setVolume(0);
             try {
-                if (remoteUser && remoteUser.audioTrack) remoteUser.audioTrack.setVolume(0);
-                localMonitorAudioTrack = await AgoraRTC.createMicrophoneAudioTrack();
-                await client.publish(localMonitorAudioTrack);
-            } catch (err) { pushToTalkBtn.classList.remove('active'); }
+                const track = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: true });
+                if (!isTalking || myReq !== talkReq) { track.close(); return; }
+                localMonitorAudioTrack = track;
+                await client.publish(track);
+            } catch (err) {
+                isTalking = false; pushToTalkBtn.classList.remove('active'); restoreVolume();
+                toast('Mikrofon tidak dapat diakses');
+            }
         };
-
         const stopTalk = async () => {
-            if (!localMonitorAudioTrack) return;
+            if (!isTalking) return;
+            isTalking = false; talkReq++;
             pushToTalkBtn.classList.remove('active');
-            try {
-                await client.unpublish(localMonitorAudioTrack);
-                localMonitorAudioTrack.stop(); localMonitorAudioTrack.close(); localMonitorAudioTrack = null;
-                if (remoteUser && remoteUser.audioTrack && !isAudioMuted) remoteUser.audioTrack.setVolume(100);
-            } catch (err) { console.error(err); }
+            const t = localMonitorAudioTrack; localMonitorAudioTrack = null;
+            if (t) { try { await client.unpublish(t); } catch (e) {} t.stop(); t.close(); }
+            restoreVolume();
         };
-
-        pushToTalkBtn.addEventListener('mousedown', startTalk);
-        pushToTalkBtn.addEventListener('mouseup', stopTalk);
-        pushToTalkBtn.addEventListener('mouseleave', stopTalk); 
-        pushToTalkBtn.addEventListener('touchstart', (e) => { e.preventDefault(); startTalk(); });
-        pushToTalkBtn.addEventListener('touchend', (e) => { e.preventDefault(); stopTalk(); });
+        pushToTalkBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); pushToTalkBtn.setPointerCapture(e.pointerId); startTalk(); });
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => pushToTalkBtn.addEventListener(ev, stopTalk));
+        window.addEventListener('blur', stopTalk);
+        document.addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.repeat && replayOverlay.style.display !== 'flex') { e.preventDefault(); startTalk(); } });
+        document.addEventListener('keyup', (e) => { if (e.code === 'Space') stopTalk(); });
 
         startButton.addEventListener('click', () => {
             startOverlay.style.display = 'none';
             audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            audioContext.resume();
             updateSpeakerButton(); updateBeepButton();
-            loadDetectionModel(); startListening(); updateControlsState(); 
+            loadDetectionModel(); startListening(); updateControlsState();
         });
+        window.addEventListener('pagehide', () => { client.leave(); });
     </script>
 </body>
 </html>
-
-
