@@ -75,7 +75,7 @@ button.b{border:none;border-radius:5px;padding:7px 12px;color:#fff;font-size:13p
 </style></head><body>
 <div id="start"><div><h2>CCTV Monitor</h2><p>Ketuk untuk memulai.</p><button class="b" id="startbtn">Mulai</button></div></div>
 <div id="vwrap"><canvas id="vid"></canvas><canvas id="box"></canvas></div>
-<div id="info" class="card"><b>RAM kamera</b><div id="rambar"><div id="ramfill"></div></div><div id="ramtxt">— MB / — MB</div><div id="dur">Kamera belum terhubung</div><div class="bt" id="batm"></div><div class="bt" id="batc"></div><div id="batwarn" class="hidden"></div></div>
+<div id="info" class="card"><b>RAM kamera</b><div id="rambar"><div id="ramfill"></div></div><div id="ramtxt">— MB / — MB</div><div id="dur">Kamera belum terhubung</div><div class="bt" id="batm"></div><div class="bt" id="batc"></div><div id="batwarn" class="hidden"></div><button class="b hidden" id="blan" style="margin-top:6px;background:#1a73e8;width:100%">📶 Pakai WiFi lokal</button></div>
 <div id="pill" class="hidden"></div><div id="wait"><h3>Monitor Penerima</h3><p id="waitp">Menunggu…</p></div><div id="motion" class="hidden">MOTION DETECTED</div>
 <button id="rst" class="hidden">RST</button>
 <div id="ctl"><div class="cb" id="bcam">⚙</div><div class="cb" id="bspk">🔊</div><div class="cb on" id="bbell">🔔</div><div class="cb rp" id="brp">▶</div><div class="cb talk" id="btalk">🎤</div></div>
@@ -173,11 +173,19 @@ $('vwrap').addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;c
  if(ptrs.size===2){const [a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pd){const z=Math.max(1,Math.min(5,zoom*d/pd));const cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2;px=cx-(cx-px)*z/zoom;py=cy-(cy-py)*z/zoom;zoom=z;applyZoom()}pd=d}
  else if(zoom>1){px+=e.clientX-o[0];py+=e.clientY-o[1];applyZoom()}});
 ['pointerup','pointercancel'].forEach(n=>$('vwrap').addEventListener(n,e=>{ptrs.delete(e.pointerId);pd=0}));
+$('blan').onclick=goLan;
 $('rst').onclick=()=>{zoom=1;px=py=0;applyZoom()};
 
 // ------------------------------------------------------------ koneksi: LAN langsung bila bisa, selain itu relay lewat tunnel
 function waitText(){if(!tunnelUrl&&!lanTarget())return'Menunggu URL tunnel dari server…';if(!ws||ws.readyState!==1)return'Menghubungkan ke server…';if(!cameraOnline)return'Kamera offline.';return'Menunggu sinyal video dari kamera…'}
-function showWait(){if(streaming)return;$('waitp').textContent=waitText();$('wait').classList.remove('hidden')}
+function showWait(){updateLanBtn();if(streaming)return;$('waitp').textContent=waitText();$('wait').classList.remove('hidden')}
+// Halaman https (mis. github.io) TIDAK boleh membuka ws:// ke IP lokal (mixed content), jadi selalu lewat relay/internet.
+// Navigasi halaman penuh ke http://IP-kamera:port/ tidak diblokir; halaman yang dilayani kamera otomatis memakai WiFi lokal.
+function lanPages(){if(!camIps||camPort<=0)return[];return camIps.split(',').map(x=>x.trim()).filter(Boolean).map(ip=>'http://'+ip+':'+camPort+'/')}
+function updateLanBtn(){const b=$('blan');if(b)b.classList.toggle('hidden',!(location.protocol==='https:'&&lanPages().length))}
+function goLan(){const l=lanPages();if(!l.length)return;if(l.length===1){location.href=l[0];return}
+ dlg('<h3>Pilih alamat kamera (WiFi lokal)</h3><p>Pilih IP yang satu jaringan dengan perangkat ini.</p>'+l.map((u,i)=>'<button class="b btn" data-u="'+i+'">'+u.replace(/^http:\/\//,'')+'</button>').join('')+'<button class="b btn" id="lanx" style="background:#555">Batal</button>');
+ $('dlgbox').querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{location.href=l[+b.dataset.u]});$('lanx').onclick=closeDlg}
 function setConn(s){const p=$('pill');p.textContent=s||'';p.classList.toggle('hidden',!s)}
 // Browser tidak bisa membaca subnet; WiFi lokal dicoba langsung (ws://ip:port) bila halaman dibuka lewat http/file.
 // Halaman https memblokir ws:// (mixed content), maka otomatis memakai relay. Solusi: buka halaman ini dari kamera
