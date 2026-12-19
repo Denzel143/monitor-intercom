@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Program 2 - Monitor Intercom</title>
+    <title>Program 2 - Monitor Intercom (Cloudflare Tunnel)</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body, html { width: 100%; height: 100%; overflow: hidden; background-color: #000; font-family: Arial, sans-serif; }
@@ -224,7 +224,8 @@
     
     <canvas id="motion-comparison-canvas" style="display:none;"></canvas>
 
-    <script src="https://download.agora.io/sdk/release/AgoraRTC_N-4.20.2.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
 
@@ -268,10 +269,23 @@
         let isBeeping = false;
         let isBeepMuted = false;
         
-        const APP_ID = "bdc4d3eed2ba4f32bc2b81f9473fb816";
-        const TOKEN = null;
-        const CHANNEL = "cctv-channel-1";
-        const client = AgoraRTC.createClient({ mode: "rtc", codec: "vp8" });
+        const firebaseConfig = {
+            apiKey: "AIzaSyDJr-6PSzrDEC7J9XfI38g3C_r65x9OlLA",
+            authDomain: "public-database-e58ab.firebaseapp.com",
+            databaseURL: "https://public-database-e58ab-default-rtdb.firebaseio.com",
+            projectId: "public-database-e58ab",
+            storageBucket: "public-database-e58ab.firebasestorage.app",
+            messagingSenderId: "595860953738",
+            appId: "1:595860953738:web:d0ad19f96351191137ab73",
+            measurementId: "G-QCYP5Y72J8"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        const myId = Math.random().toString(36).slice(2);
+        let tunnelUrl = null, ws = null, retry = 0, retryTimer = null;
+        let cameraOnline = false, streaming = false, lastFrameAt = 0, decoding = false;
+        const rxCanvas = document.createElement('canvas'), rxCtx = rxCanvas.getContext('2d');
+        let playGain = null, recDest = null, nextPlayT = 0;
 
         let remoteUser = null; 
         let isAudioMuted = false;
@@ -570,39 +584,122 @@
             loop();
         }
 
-        async function startListening() {
-            client.on("connection-state-change", (cur) => setConn(cur));
-            client.on("user-published", async (user, mediaType) => {
-                try { await client.subscribe(user, mediaType); } catch (e) { console.error(e); return; }
-                remoteUser = user;
-                if (mediaType === "video") {
-                    statusMessage.classList.add('hidden');
-                    remoteVideoElement.srcObject = new MediaStream([user.videoTrack.getMediaStreamTrack()]);
-                    remoteVideoElement.onloadedmetadata = () => { runDetectionAndMotion(); updateControlsState(); };
-                    remoteVideoElement.play().catch(() => {});
+        function waitText() {
+            if (!tunnelUrl) return 'Menunggu URL tunnel dari server…';
+            if (!ws || ws.readyState !== 1) return 'Menghubungkan ke server…';
+            if (!cameraOnline) return 'Kamera offline.';
+            return 'Menunggu sinyal video dari kamera…';
+        }
+        function showWait() {
+            if (streaming) return;
+            statusMessage.innerHTML = '<h2>Monitor Penerima</h2><p>' + waitText() + '</p>';
+            statusMessage.classList.remove('hidden');
+        }
+
+        // Stream dari kamera dibungkus ulang menjadi "remoteUser" agar zoom, inset, DVR, dan deteksi tetap jalan
+        function onStreamStart() {
+            streaming = true; statusMessage.classList.add('hidden');
+            const vt = rxCanvas.captureStream(15).getVideoTracks()[0];
+            remoteUser = {
+                videoTrack: { getMediaStreamTrack: () => vt },
+                audioTrack: {
+                    getMediaStreamTrack: () => recDest.stream.getAudioTracks()[0],
+                    play() {}, setVolume(v) { playGain.gain.value = v / 100; }
                 }
-                if (mediaType === "audio") {
-                    user.audioTrack.play();
-                    user.audioTrack.setVolume(isAudioMuted || isTalking ? 0 : 100);
-                }
-                scheduleDVR();
+            };
+            remoteVideoElement.srcObject = new MediaStream([vt]);
+            remoteVideoElement.onloadedmetadata = () => { runDetectionAndMotion(); updateControlsState(); };
+            remoteVideoElement.play().catch(() => {});
+            restoreVolume(); scheduleDVR();
+        }
+        function onStreamEnd() {
+            streaming = false;
+            clearTimeout(dvrTimer);
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); // rekaman lama tetap bisa di-replay
+            remoteVideoElement.srcObject = null;
+            canvasElement.getContext('2d').clearRect(0, 0, canvasElement.width, canvasElement.height);
+            lastFrameData = null; remoteUser = null;
+            stopBeep(); motionStatusElement.classList.add('hidden');
+        }
+
+        function onVideoFrame(buf) {
+            lastFrameAt = Date.now();
+            if (decoding) return;
+            decoding = true;
+            const url = URL.createObjectURL(new Blob([new Uint8Array(buf, 1)], { type: 'image/jpeg' }));
+            const img = new Image();
+            img.onload = () => {
+                if (rxCanvas.width !== img.naturalWidth || rxCanvas.height !== img.naturalHeight) { rxCanvas.width = img.naturalWidth; rxCanvas.height = img.naturalHeight; }
+                rxCtx.drawImage(img, 0, 0);
+                URL.revokeObjectURL(url); decoding = false;
+                if (!streaming) onStreamStart();
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); decoding = false; };
+            img.src = url;
+        }
+        function onCamAudio(buf) {
+            const u8 = new Uint8Array(buf, 0, 3), rate = u8[1] | (u8[2] << 8), pcm = new Int16Array(buf.slice(3));
+            const ab = audioContext.createBuffer(1, pcm.length, rate), d = ab.getChannelData(0);
+            for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
+            const s = audioContext.createBufferSource(); s.buffer = ab;
+            s.connect(playGain); s.connect(recDest); // speaker (bisa di-mute) + rekaman DVR (selalu)
+            const t = Math.max(audioContext.currentTime + 0.15, nextPlayT); s.start(t); nextPlayT = t + ab.duration;
+        }
+
+        function closeWs() {
+            if (ws) { const w = ws; ws = null; w.onclose = null; try { w.close(); } catch (e) {} }
+        }
+        function retrySoon() { retry++; clearTimeout(retryTimer); retryTimer = setTimeout(connectWs, Math.min(1000 * retry, 10000)); }
+        function connectWs() {
+            clearTimeout(retryTimer);
+            if (!tunnelUrl) return;
+            closeWs();
+            let w;
+            try { w = new WebSocket(tunnelUrl.replace(/^http/, 'ws') + '/ws?role=monitor'); } catch (e) { retrySoon(); return; }
+            ws = w; w.binaryType = 'arraybuffer'; setConn('CONNECTING');
+            w.onopen = () => { if (ws !== w) return; retry = 0; setConn('CONNECTED'); showWait(); };
+            w.onmessage = (e) => {
+                if (typeof e.data === 'string') return;
+                const t = new Uint8Array(e.data, 0, 1)[0];
+                if (t === 1) onVideoFrame(e.data); else if (t === 2) onCamAudio(e.data);
+            };
+            w.onclose = () => {
+                if (ws !== w) return;
+                ws = null; setConn('RECONNECTING');
+                if (streaming) onStreamEnd();
+                showWait(); retrySoon();
+            };
+            w.onerror = () => {};
+        }
+
+        function startListening() {
+            playGain = audioContext.createGain();
+            recDest = audioContext.createMediaStreamDestination();
+            playGain.connect(audioContext.destination);
+
+            // Kehadiran monitor: kamera hanya mengirim data jika ada monitor di sini
+            db.ref('.info/connected').on('value', (s) => {
+                if (!s.val()) return;
+                const me = db.ref('cctv/monitors/' + myId);
+                me.onDisconnect().remove();
+                me.set({ ts: firebase.database.ServerValue.TIMESTAMP });
             });
-            client.on("user-unpublished", (user, mediaType) => {
-                if (mediaType !== 'video') return;
-                clearTimeout(dvrTimer);
-                if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); // rekaman lama tetap bisa di-replay
-                remoteVideoElement.srcObject = null;
-                canvasElement.getContext('2d').clearRect(0, 0, canvasElement.width, canvasElement.height);
-                lastFrameData = null; remoteUser = null;
-                stopBeep(); motionStatusElement.classList.add('hidden');
-                statusMessage.innerHTML = "<h2>Monitor Penerima</h2><p>Sinyal kamera terputus. Menunggu...</p>";
-                statusMessage.classList.remove('hidden');
+            db.ref('cctv/tunnel').on('value', (s) => { // URL tunnel berubah: sambung ulang otomatis
+                const v = s.val(), u = (v && v.url) || null;
+                if (u === tunnelUrl) return;
+                tunnelUrl = u; retry = 0; closeWs();
+                if (streaming) onStreamEnd();
+                if (u) connectWs();
+                showWait();
             });
-            try {
-                await client.join(APP_ID, CHANNEL, TOKEN, null);
-            } catch (err) {
-                statusMessage.innerHTML = `<h2>Error</h2><p>${err.message}</p>`;
-            }
+            db.ref('cctv/camera').on('value', (s) => {
+                cameraOnline = !!s.val();
+                if (!cameraOnline && streaming) onStreamEnd();
+                showWait();
+            });
+            setInterval(() => { // tidak ada frame 5 detik = sinyal terputus
+                if (streaming && Date.now() - lastFrameAt > 5000) { onStreamEnd(); showWait(); }
+            }, 2000);
         }
 
         toggleAudioBtn.addEventListener('click', () => {
@@ -615,29 +712,51 @@
             if (isBeepMuted && isBeeping) stopBeep();
         });
 
-        // --- Push-to-talk (anti-race: tombol dilepas sebelum mikrofon siap) ---
+        // --- Push-to-talk (suara dikirim lewat WebSocket, tipe 3) ---
+        let talkStream = null, talkNodes = null;
+        function stopMic() {
+            if (talkNodes) {
+                talkNodes.proc.onaudioprocess = null;
+                try { talkNodes.src.disconnect(); talkNodes.proc.disconnect(); talkNodes.mute.disconnect(); } catch (e) {}
+                talkNodes = null;
+            }
+            if (talkStream) { talkStream.getTracks().forEach(t => t.stop()); talkStream = null; }
+        }
         const startTalk = async () => {
             if (isTalking) return;
             isTalking = true; const myReq = ++talkReq;
             pushToTalkBtn.classList.add('active');
             if (remoteUser && remoteUser.audioTrack) remoteUser.audioTrack.setVolume(0);
             try {
-                const track = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: true });
-                if (!isTalking || myReq !== talkReq) { track.close(); return; }
-                localMonitorAudioTrack = track;
-                await client.publish(track);
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                if (!isTalking || myReq !== talkReq) { stream.getTracks().forEach(t => t.stop()); return; }
+                talkStream = stream;
+                const ac = audioContext; if (ac.state === 'suspended') ac.resume();
+                const src = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(4096, 1, 1), mute = ac.createGain();
+                mute.gain.value = 0;
+                src.connect(proc); proc.connect(mute); mute.connect(ac.destination);
+                proc.onaudioprocess = (e) => {
+                    if (!ws || ws.readyState !== 1) return;
+                    const inp = e.inputBuffer.getChannelData(0), r = Math.max(1, Math.round(ac.sampleRate / 22050));
+                    const n = Math.floor(inp.length / r), pcm = new Int16Array(n);
+                    for (let i = 0; i < n; i++) {
+                        let sum = 0; for (let j = 0; j < r; j++) sum += inp[i * r + j];
+                        pcm[i] = Math.max(-1, Math.min(1, sum / r)) * 32767;
+                    }
+                    const rate = Math.round(ac.sampleRate / r);
+                    ws.send(new Blob([new Uint8Array([3, rate & 255, rate >> 8]), pcm]));
+                };
+                talkNodes = { src, proc, mute };
             } catch (err) {
                 isTalking = false; pushToTalkBtn.classList.remove('active'); restoreVolume();
                 toast('Mikrofon tidak dapat diakses');
             }
         };
-        const stopTalk = async () => {
+        const stopTalk = () => {
             if (!isTalking) return;
             isTalking = false; talkReq++;
             pushToTalkBtn.classList.remove('active');
-            const t = localMonitorAudioTrack; localMonitorAudioTrack = null;
-            if (t) { try { await client.unpublish(t); } catch (e) {} t.stop(); t.close(); }
-            restoreVolume();
+            stopMic(); restoreVolume();
         };
         pushToTalkBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); pushToTalkBtn.setPointerCapture(e.pointerId); startTalk(); });
         ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => pushToTalkBtn.addEventListener(ev, stopTalk));
@@ -652,7 +771,7 @@
             updateSpeakerButton(); updateBeepButton();
             loadDetectionModel(); startListening(); updateControlsState();
         });
-        window.addEventListener('pagehide', () => { client.leave(); });
+        window.addEventListener('pagehide', () => { try { db.ref('cctv/monitors/' + myId).remove(); } catch (e) {} });
     </script>
 </body>
 </html>
