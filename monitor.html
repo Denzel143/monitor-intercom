@@ -95,6 +95,133 @@ button.b{border:none;border-radius:5px;padding:7px 12px;color:#fff;font-size:13p
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
 <script>
+// ============================================================ AI: deteksi gerak & gerakan manusia (100% lokal di browser)
+// Alur: VideoFrameProvider -> MotionDetector -> HumanDetector -> HumanTracker -> DetectionEventManager -> NotificationHandler
+// Event: NONE | MOTION_DETECTED | HUMAN_MOVING. Tidak ada face recognition / identifikasi orang. Tidak ada frame yang dikirim keluar.
+// Nonaktifkan: localStorage.setItem('cctv_ai_enabled','0') lalu muat ulang (kembali ke perilaku lama: gerak -> label + beep).
+const AI_CFG={
+ motion:{w:64,h:48,sampleMs:200,pixDiff:20,bgDiff:35,bgRate:0.1,minRatio:0.005,confirm:2,holdMs:2000},
+ human:{minScore:0.6,inferMs:200,iou:0.2,jump:1.0,lostMs:1500,minHits:2,windowMs:1500,moveThr:0.10,scaleThr:0.15,holdMs:2000},
+ notify:{soundCooldownMs:8000},
+ vehicles:['car','motorcycle','bus','truck']   // hanya digambar sebagai kotak (fitur lama); tidak memicu event
+};
+
+// ---- MotionDetector: frame differencing + background subtraction sederhana + ambang + filter noise. Tidak tahu apa-apa soal manusia.
+class MotionDetector{
+ constructor(c){this.c=c;this.reset()}
+ reset(){this.prev=null;this.bg=null;this.streak=0;this.lastActive=-1e9;this.ratio=0}
+ /** g = Uint8Array gray (w*h). Mengembalikan true bila gerakan masih aktif (termasuk masa tahan). */
+ process(g,now){
+  const c=this.c,n=g.length;
+  if(!this.prev||this.prev.length!==n){this.prev=Uint8Array.from(g);this.bg=Float32Array.from(g);this.ratio=0;return this.active(now)}
+  let ch=0;const p=this.prev,b=this.bg;
+  for(let i=0;i<n;i++){const v=g[i];if(Math.abs(v-p[i])>c.pixDiff||Math.abs(v-b[i])>c.bgDiff)ch++;b[i]+=c.bgRate*(v-b[i]);p[i]=v}
+  this.ratio=ch/n;
+  this.streak=this.ratio>=c.minRatio?this.streak+1:0;          // filter noise: harus terjadi di >= N sampel berturut-turut
+  if(this.streak>=c.confirm)this.lastActive=now;
+  return this.active(now)}
+ active(now){return now-this.lastActive<this.c.holdMs}
+}
+
+// ---- HumanTracker: pencocokan IoU (lalu jarak pusat untuk gerak cepat), toleransi hilang sementara, ambang gerak.
+// Semua koordinat dinormalisasi 0..1 sehingga ambang tidak bergantung resolusi. aspect = lebar/tinggi frame.
+const _iou=(a,b)=>{const x1=Math.max(a.x,b.x),y1=Math.max(a.y,b.y),x2=Math.min(a.x+a.w,b.x+b.w),y2=Math.min(a.y+a.h,b.y+b.h);
+ const i=Math.max(0,x2-x1)*Math.max(0,y2-y1),u=a.w*a.h+b.w*b.h-i;return u>0?i/u:0};
+class HumanTracker{
+ constructor(c){this.c=c;this.reset()}
+ reset(){this.tracks=[];this.nextId=1}
+ update(dets,now,aspect){
+  const c=this.c,T=this.tracks,ut=new Set(),ud=new Set(),pr=[];
+  T.forEach((t,ti)=>dets.forEach((d,di)=>{const v=_iou(t.box,d);if(v>=c.iou)pr.push([-v,ti,di])}));
+  pr.sort((a,b)=>a[0]-b[0]);
+  for(const[,ti,di]of pr){if(ut.has(ti)||ud.has(di))continue;ut.add(ti);ud.add(di);this._set(T[ti],dets[di],now)}
+  const p2=[];
+  T.forEach((t,ti)=>{if(ut.has(ti))return;dets.forEach((d,di)=>{if(ud.has(di))return;
+   const dx=((t.box.x+t.box.w/2)-(d.x+d.w/2))*aspect,dy=(t.box.y+t.box.h/2)-(d.y+d.h/2),dist=Math.hypot(dx,dy);
+   if(dist<=c.jump*Math.max(d.h,d.w*aspect))p2.push([dist,ti,di])})});
+  p2.sort((a,b)=>a[0]-b[0]);
+  for(const[,ti,di]of p2){if(ut.has(ti)||ud.has(di))continue;ut.add(ti);ud.add(di);this._set(T[ti],dets[di],now)}
+  dets.forEach((d,di)=>{if(ud.has(di))return;const t={id:this.nextId++,box:d,score:d.score,lastSeen:now,hits:0,hist:[],moving:false};this._set(t,d,now);T.push(t)});
+  this.tracks=T.filter(t=>now-t.lastSeen<=c.lostMs);              // toleransi: track bertahan sebentar walau tidak terdeteksi
+  for(const t of this.tracks)t.moving=t.lastSeen===now&&t.hits>=c.minHits&&this._moving(t,aspect);
+  return this.tracks}
+ _set(t,d,now){t.box=d;t.score=d.score;t.lastSeen=now;t.hits++;t.hist.push({t:now,cx:d.x+d.w/2,cy:d.y+d.h/2,h:d.h});
+  while(t.hist.length&&now-t.hist[0].t>this.c.windowMs)t.hist.shift()}
+ _moving(t,aspect){
+  const c=this.c,b=t.box,ref=Math.max(b.h,b.w*aspect),cx=b.x+b.w/2,cy=b.y+b.h/2;
+  for(const p of t.hist){
+   if(p.t===t.lastSeen)continue;
+   if(Math.hypot((cx-p.cx)*aspect,cy-p.cy)/ref>=c.moveThr)return true;      // pusat bergeser >= 10% ukuran badan
+   if(Math.abs(b.h-p.h)/Math.max(b.h,p.h)>=c.scaleThr)return true}          // mendekat/menjauh dari kamera
+  return false}
+}
+
+// ---- DetectionEventManager: gabungkan motion + manusia jadi satu event; HUMAN_MOVING selalu diprioritaskan; deduplikasi (emit hanya saat tipe berubah).
+class DetectionEventManager{
+ constructor(c,onEvent){this.c=c;this.onEvent=onEvent;this.cameraId='';this.reset()}
+ reset(){this.type='NONE';this.motion=false;this.lastHuman=-1e9;this.conf=0;this.boxes=[]}
+ setCamera(id){this.cameraId=id||''}
+ onMotion(active,now){this.motion=active;this._eval(now)}
+ /** tracks dari HumanTracker. Manusia dianggap bergerak hanya bila ada gerakan visual (gerbang false-positive). */
+ onHumans(tracks,now){
+  const mv=this.motion?tracks.filter(t=>t.moving):[];
+  if(mv.length){this.lastHuman=now;this.conf=Math.max(...mv.map(t=>t.score));this.boxes=mv.map(t=>({x:t.box.x,y:t.box.y,w:t.box.w,h:t.box.h}))}
+  this._eval(now)}
+ _eval(now){
+  const t=now-this.lastHuman<this.c.holdMs?'HUMAN_MOVING':this.motion?'MOTION_DETECTED':'NONE';
+  if(t===this.type)return;
+  this.type=t;
+  this.onEvent({type:t,timestamp:Date.now(),cameraId:this.cameraId,confidence:t==='HUMAN_MOVING'?this.conf:null,boxes:t==='HUMAN_MOVING'?this.boxes:[]})}
+}
+
+// ---- NotificationHandler: teks + suara. Teks/suara memakai elemen & beep yang sudah ada (tidak ada desain baru).
+// HUMAN_MOVING = notifikasi lama (label merah + beep 880 Hz). MOTION_DETECTED = hanya tulisan, tanpa suara.
+class NotificationHandler{
+ constructor(c,sink){this.c=c;this.s=sink;this.lastSeries=-1e9}
+ reset(){this.lastSeries=-1e9}
+ handle(ev,now){
+  if(ev.type==='HUMAN_MOVING'){this.s.showLabel(this.s.humanText,true);
+   if(now-this.lastSeries>=this.c.soundCooldownMs){this.lastSeries=now;this.s.startBeep()}}   // 1 rangkaian beep per episode + cooldown
+  else if(ev.type==='MOTION_DETECTED'){this.s.showLabel('Motion detected',false);this.s.stopBeep()}
+  else{this.s.hideLabel();this.s.stopBeep()}}
+}
+
+
+// ---- VideoFrameProvider: mengambil frame terbaru dari pipeline stream CCTV yang sudah ada (bukan kamera lokal), diturunkan ke gray 64x48.
+class VideoFrameProvider{
+ constructor(c){this.c=c;this.cv=document.createElement('canvas');this.cv.width=c.w;this.cv.height=c.h;
+  this.x=this.cv.getContext('2d',{willReadFrequently:true});this.g=new Uint8Array(c.w*c.h);this.last=0}
+ sample(bm,now){if(now-this.last<this.c.sampleMs)return null;this.last=now;
+  this.x.drawImage(bm,0,0,this.c.w,this.c.h);const d=this.x.getImageData(0,0,this.c.w,this.c.h).data;
+  for(let i=0,j=0;i<d.length;i+=4,j++)this.g[j]=(d[i]*77+d[i+1]*150+d[i+2]*29)>>8;return this.g}
+}
+
+// ---- HumanDetector: COCO-SSD (TensorFlow.js, lite_mobilenet_v2), kategori 'person'. Inferensi lokal; WebGL, fallback CPU.
+// Dilewati bila inferensi sebelumnya belum selesai (tidak ada antrean). release() membuang model & tensor.
+class HumanDetector{
+ constructor(c,vehicles){this.c=c;this.vehicles=vehicles;this.model=null;this.loading=null;this.busy=false;this.last=0;this.gen=0}
+ load(){
+  if(this.model||this.loading||!window.cocoSsd||!window.tf)return this.loading;
+  const gen=this.gen;
+  this.loading=(async()=>{try{let ok=false;try{ok=await tf.setBackend('webgl')}catch(e){}
+   if(!ok){try{await tf.setBackend('cpu')}catch(e){}}
+   await tf.ready();const m=await cocoSsd.load({base:'lite_mobilenet_v2'});
+   if(gen!==this.gen){try{m.dispose()}catch(e){}}else this.model=m}catch(e){}finally{this.loading=null}})();
+  return this.loading}
+ release(){this.gen++;const m=this.model;this.model=null;this.busy=false;this.loading=null;if(m){try{m.dispose()}catch(e){}}}
+ infer(canvas,now){
+  if(!this.model||this.busy||!canvas.width||now-this.last<this.c.inferMs)return null;
+  this.last=now;this.busy=true;const gen=this.gen,W=canvas.width,H=canvas.height,c=this.c;
+  return this.model.detect(canvas,20,c.minScore).then(p=>{
+   if(gen!==this.gen)return null;
+   const persons=[],draw=[];
+   for(const o of p){if(o.score<c.minScore)continue;
+    if(o.class==='person'){persons.push({x:o.bbox[0]/W,y:o.bbox[1]/H,w:o.bbox[2]/W,h:o.bbox[3]/H,score:o.score});draw.push(o)}
+    else if(this.vehicles.includes(o.class))draw.push(o)}
+   return{persons,draw,W,H}}).catch(()=>null).finally(()=>{if(gen===this.gen)this.busy=false})}
+}
+</script>
+<script>
 const $=id=>document.getElementById(id);
 const ic=n=>'<svg class="ic"><use href="#i-'+n+'"/></svg>';
 const loadBool=k=>{try{return localStorage.getItem(k)==='1'}catch(e){return false}};
@@ -159,13 +286,37 @@ let decoding=false,lastPx=null,lastMo=0,motionT=null,model=null,lastDet=0,detBus
 async function onVideo(buf){lastFrameAt=Date.now();if(decoding)return;decoding=true;
  try{const bm=await createImageBitmap(new Blob([new Uint8Array(buf,1)],{type:'image/jpeg'}));if(vid.width!==bm.width||vid.height!==bm.height){vid.width=bm.width;vid.height=bm.height}vctx.drawImage(bm,0,0);
   if(!streaming){streaming=true;$('wait').classList.add('hidden')}
-  const now=performance.now();if(now-lastMo>=200){lastMo=now;mx.drawImage(bm,0,0,64,48);const cur=mx.getImageData(0,0,64,48).data;
+  const now=performance.now();if(AI_ON)aiFrame(bm,now);else legacyDetect(bm,now);
+  bm.close()}catch(e){}finally{decoding=false}}
+// ---- Perilaku LAMA (dipakai bila AI dinonaktifkan): gerak -> label + beep, deteksi objek COCO-SSD tanpa logika event.
+function legacyDetect(bm,now){
+if(now-lastMo>=200){lastMo=now;mx.drawImage(bm,0,0,64,48);const cur=mx.getImageData(0,0,64,48).data;
    if(lastPx){let d=0;for(let i=0;i<cur.length;i+=4)d+=Math.abs(cur[i]-lastPx[i])+Math.abs(cur[i+1]-lastPx[i+1])+Math.abs(cur[i+2]-lastPx[i+2]);
     if(d/(64*48*3)>1.5){$('motion').classList.remove('hidden');startBeep();clearTimeout(motionT);motionT=setTimeout(()=>{$('motion').classList.add('hidden');stopBeep()},2000)}}lastPx=cur}
   if(model&&now-lastDet>=200&&!detBusy){lastDet=now;detBusy=true;model.detect(vid).then(p=>{box.width=vid.width;box.height=vid.height;const x=box.getContext('2d');x.clearRect(0,0,box.width,box.height);
    p.forEach(o=>{if(['person','car','motorcycle','bus','truck'].includes(o.class)&&o.score>.6){x.strokeStyle=x.fillStyle='#f00';x.lineWidth=4;x.font='18px Arial';x.strokeRect(...o.bbox);x.fillText(o.class+' '+Math.round(o.score*100)+'%',o.bbox[0],o.bbox[1]>20?o.bbox[1]-5:o.bbox[1]+o.bbox[3]+20)}})}).catch(()=>{}).finally(()=>detBusy=false)}
-  bm.close()}catch(e){}finally{decoding=false}}
-function onStreamEnd(){streaming=false;vctx.clearRect(0,0,vid.width,vid.height);lastPx=null;silenceBeepNow();$('motion').classList.add('hidden');clearTimeout(motionT)}
+}
+// ---- AI: perangkaian komponen
+const AI_ON=!(()=>{try{return localStorage.getItem('cctv_ai_enabled')==='0'}catch(e){return false}})();
+const aiFrames=new VideoFrameProvider(AI_CFG.motion),aiMotion=new MotionDetector(AI_CFG.motion),aiHuman=new HumanDetector(AI_CFG.human,AI_CFG.vehicles),aiTracker=new HumanTracker(AI_CFG.human);
+const aiNotify=new NotificationHandler(AI_CFG.notify,{humanText:$('motion').textContent,   // teks notifikasi manusia = teks lama di #motion
+ showLabel(t){const e=$('motion');e.textContent=t;e.classList.remove('hidden')},hideLabel(){$('motion').classList.add('hidden')},
+ startBeep(){startBeep()},stopBeep(){stopBeep()}});
+const aiEvents=new DetectionEventManager(AI_CFG.human,ev=>aiNotify.handle(ev,performance.now()));
+function aiDraw(res){box.width=vid.width;box.height=vid.height;const x=box.getContext('2d');x.clearRect(0,0,box.width,box.height);
+ res.draw.forEach(o=>{x.strokeStyle=x.fillStyle='#f00';x.lineWidth=4;x.font='18px Arial';x.strokeRect(...o.bbox);x.fillText(o.class+' '+Math.round(o.score*100)+'%',o.bbox[0],o.bbox[1]>20?o.bbox[1]-5:o.bbox[1]+o.bbox[3]+20)})}
+function aiFrame(bm,now){
+ if(aiStarted===false){aiStarted=true;aiHuman.load()}                      // model dimuat saat stream mulai
+ aiEvents.setCamera(info&&info.name);
+ const g=aiFrames.sample(bm,now);                                            // 1) frame terbaru, 2) motion (tidak bergantung pada model)
+ if(g)aiEvents.onMotion(aiMotion.process(g,now),now);
+ const r=aiHuman.infer(vid,now);                                             // 3) deteksi person (asinkron, tanpa antrean)
+ if(r)r.then(res=>{if(!res||!streaming||!aiStarted)return;aiDraw(res);
+  const t=performance.now();aiEvents.onHumans(aiTracker.update(res.persons,t,res.W/res.H),t)})}   // 4) tracking 5-8) event + notifikasi
+let aiStarted=false;
+function aiStop(){aiStarted=false;aiHuman.release();aiTracker.reset();aiMotion.reset();aiEvents.reset();aiNotify.reset();aiFrames.last=0;
+ const x=box.getContext('2d');x.clearRect(0,0,box.width,box.height)}
+function onStreamEnd(){streaming=false;aiStop();vctx.clearRect(0,0,vid.width,vid.height);lastPx=null;silenceBeepNow();$('motion').classList.add('hidden');clearTimeout(motionT)}
 // zoom & geser (roda mouse / cubit / seret); RST mengembalikan
 function applyZoom(){px=Math.min(0,Math.max(px,vwrapW()*(1-zoom)));py=Math.min(0,Math.max(py,vwrapH()*(1-zoom)));[vid,box].forEach(e=>e.style.transform=`translate(${px}px,${py}px) scale(${zoom})`);$('rst').classList.toggle('hidden',zoom<=1.001)}
 const vwrapW=()=>innerWidth,vwrapH=()=>innerHeight;
@@ -567,6 +718,6 @@ async function encodeMp4(fr,au){const first=fr[0].ts;let bm=await createImageBit
 
 // ------------------------------------------------------------ mulai
 $('startbtn').onclick=()=>{$('start').remove();ac=new (window.AudioContext||window.webkitAudioContext)();ac.resume();gain=ac.createGain();gain.connect(ac.destination);applyVol();styleBtns();
- if(window.cocoSsd)cocoSsd.load().then(m=>model=m).catch(()=>{});started=true;lanPermWatch();listen();showWait();updateInfo();connectWs()};
+ if(!AI_ON&&window.cocoSsd)cocoSsd.load().then(m=>model=m).catch(()=>{});started=true;lanPermWatch();listen();showWait();updateInfo();connectWs()};
 styleBtns();
 </script></body></html>
