@@ -5,8 +5,7 @@
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font-family:Arial,sans-serif}
 #vwrap{position:fixed;inset:0;touch-action:none}
-#vid,#box{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform-origin:0 0}
-#box{pointer-events:none}
+#vid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform-origin:0 0}
 .hidden{display:none!important}
 .card{background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.3);border-radius:8px;backdrop-filter:blur(8px)}
 #info{position:fixed;top:10px;left:10px;z-index:15;padding:10px;font-size:12px;min-width:200px}
@@ -14,7 +13,6 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font
 #info div.bt{margin-top:3px}#batwarn{color:#ff786e;margin-top:4px;white-space:pre-line}
 #pill{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:rgba(251,188,4,.92);color:#000;padding:6px 14px;border-radius:16px;z-index:20;font-size:13px;font-weight:bold}
 #wait{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.7);padding:20px;border-radius:10px;text-align:center;z-index:5}
-#motion{position:fixed;bottom:20px;left:20px;background:rgba(200,0,0,.75);padding:8px 15px;border-radius:5px;z-index:10;font-weight:bold;font-size:14px}
 #ctl{position:fixed;bottom:20px;right:20px;z-index:10;display:flex;gap:12px}
 .cb{width:56px;height:56px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.6);color:#fff;font-size:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;touch-action:none}
 .cb.on{background:#1a73e8}.cb.rp{border-color:#fbbc04;color:#fbbc04}.cb.talk.act{background:#d93025}
@@ -79,11 +77,11 @@ button.b{border:none;border-radius:5px;padding:7px 12px;color:#fff;font-size:13p
 </style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-cog" viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></symbol><symbol id="i-volume-high" viewBox="0 0 24 24"><path d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z"/></symbol><symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M12,4L9.91,6.09L12,8.18M4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73M19,12C19,12.94 18.8,13.82 18.46,14.64L19.97,16.15C20.62,14.91 21,13.5 21,12C21,7.72 18,4.14 14,3.23V5.29C16.89,6.15 19,8.83 19,12M16.5,12C16.5,10.23 15.5,8.71 14,7.97V10.18L16.45,12.63C16.5,12.43 16.5,12.21 16.5,12Z"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M21,19V20H3V19L5,17V11C5,7.9 7.03,5.17 10,4.29C10,4.19 10,4.1 10,4A2,2 0 0,1 12,2A2,2 0 0,1 14,4C14,4.1 14,4.19 14,4.29C16.97,5.17 19,7.9 19,11V17L21,19M14,21A2,2 0 0,1 12,23A2,2 0 0,1 10,21"/></symbol><symbol id="i-bell-off" viewBox="0 0 24 24"><path d="M20.84,22.73L18.11,20H3V19L5,17V11C5,9.86 5.29,8.73 5.83,7.72L1.11,3L2.39,1.73L22.11,21.46L20.84,22.73M19,15.8V11C19,7.9 16.97,5.17 14,4.29C14,4.19 14,4.1 14,4A2,2 0 0,0 12,2A2,2 0 0,0 10,4C10,4.1 10,4.19 10,4.29C9.39,4.47 8.8,4.74 8.26,5.09L19,15.8M12,23A2,2 0 0,0 14,21H10A2,2 0 0,0 12,23Z"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8,5.14V19.14L19,12.14L8,5.14Z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M14,19H18V5H14M6,19H10V5H6V19Z"/></symbol><symbol id="i-microphone" viewBox="0 0 24 24"><path d="M12,2A3,3 0 0,1 15,5V11A3,3 0 0,1 12,14A3,3 0 0,1 9,11V5A3,3 0 0,1 12,2M19,11C19,14.53 16.39,17.44 13,17.93V21H11V17.93C7.61,17.44 5,14.53 5,11H7A5,5 0 0,0 12,16A5,5 0 0,0 17,11H19Z"/></symbol><symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M5,5H10V7H7V10H5V5M14,5H19V10H17V7H14V5M17,14H19V19H14V17H17V14M10,17V19H5V14H7V17H10Z"/></symbol><symbol id="i-fullscreen-exit" viewBox="0 0 24 24"><path d="M14,14H19V16H16V19H14V14M5,14H10V19H8V16H5V14M8,5H10V10H5V8H8V5M19,8V10H14V5H16V8H19Z"/></symbol><symbol id="i-camera-flip" viewBox="0 0 24 24"><path d="M20 5H17L15 3H9L7 5H4C2.9 5 2 5.9 2 7V19C2 20.11 2.9 21 4 21H20C21.11 21 22 20.11 22 19V7C22 5.9 21.11 5 20 5M5 12H7.1C7.65 9.29 10.29 7.55 13 8.1C13.76 8.25 14.43 8.59 15 9L13.56 10.45C13.11 10.17 12.58 10 12 10C10.74 10 9.6 10.8 9.18 12H11L8 15L5 12M16.91 14C16.36 16.71 13.72 18.45 11 17.9C10.25 17.74 9.58 17.41 9 17L10.44 15.55C10.9 15.83 11.43 16 12 16C13.27 16 14.41 15.2 14.83 14H13L16 11L19 14H16.91Z"/></symbol><symbol id="i-swap-horizontal" viewBox="0 0 24 24"><path d="M21,9L17,5V8H10V10H17V13M7,11L3,15L7,19V16H14V14H7V11Z"/></symbol><symbol id="i-swap-vertical" viewBox="0 0 24 24"><path d="M9,3L5,7H8V14H10V7H13M16,17V10H14V17H11L15,21L19,17H16Z"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"/></symbol><symbol id="i-delete" viewBox="0 0 24 24"><path d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M4,4H7L9,2H15L17,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9Z"/></symbol><symbol id="i-cellphone" viewBox="0 0 24 24"><path d="M17,19H7V5H17M17,1H7C5.89,1 5,1.89 5,3V21A2,2 0 0,0 7,23H17A2,2 0 0,0 19,21V3C19,1.89 18.1,1 17,1Z"/></symbol><symbol id="i-battery" viewBox="0 0 24 24"><path d="M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z"/></symbol><symbol id="i-battery-charging" viewBox="0 0 24 24"><path d="M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.66C6,21.4 6.6,22 7.33,22H16.66C17.4,22 18,21.4 18,20.67V5.33C18,4.6 17.4,4 16.67,4M11,20V14.5H9L13,7V12.5H15"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M13 14H11V9H13M13 18H11V16H13M1 21H23L12 2L1 21Z"/></symbol><symbol id="i-calendar" viewBox="0 0 24 24"><path d="M19,19H5V8H19M16,1V3H8V1H6V3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H18V1M17,12H12V17H17V12Z"/></symbol><symbol id="i-clock-outline" viewBox="0 0 24 24"><path d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></symbol><symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></symbol><symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M19,20H4C2.89,20 2,19.1 2,18V6C2,4.89 2.89,4 4,4H10L12,6H19A2,2 0 0,1 21,8H21L4,8V18L6.14,10H23.21L20.93,18.5C20.7,19.37 19.92,20 19,20Z"/></symbol><symbol id="i-restore" viewBox="0 0 24 24"><path d="M13,3A9,9 0 0,0 4,12H1L4.89,15.89L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3Z"/></symbol><symbol id="i-laptop" viewBox="0 0 24 24"><path d="M4,6H20V16H4M20,18A2,2 0 0,0 22,16V6C22,4.89 21.1,4 20,4H4C2.89,4 2,4.89 2,6V16A2,2 0 0,0 4,18H0V20H24V18H20Z"/></symbol></defs></svg>
 
 <div id="home"><div><h2>CCTV Monitor</h2><div id="hlist"></div><button id="hadd" aria-label="Tambah kamera">+</button></div></div>
-<div id="vwrap"><canvas id="vid"></canvas><canvas id="box"></canvas></div>
+<div id="vwrap"><canvas id="vid"></canvas></div>
 <div id="info" class="card"><b>RAM kamera</b><div id="rambar"><div id="ramfill"></div></div><div id="ramtxt">— MB / — MB</div><div id="dur">Kamera belum terhubung</div><div class="bt" id="batm"></div><div class="bt" id="batc"></div><div id="batwarn" class="hidden"></div><button class="b hidden" id="blan" style="margin-top:6px;background:#1a73e8;width:100%"><svg class="ic"><use href="#i-wifi"/></svg> Pakai WiFi lokal</button></div>
-<div id="pill" class="hidden"></div><div id="wait"><h3>Monitor Penerima</h3><p id="waitp">Menunggu…</p><button class="b btn" id="bpick" style="pointer-events:auto">Beranda</button></div><div id="motion" class="hidden">MOTION DETECTED</div>
+<div id="pill" class="hidden"></div><div id="wait"><h3>Monitor Penerima</h3><p id="waitp">Menunggu…</p><button class="b btn" id="bpick" style="pointer-events:auto">Beranda</button></div>
 <div id="tr"><button class="b" id="bhome">⌂ Beranda</button><button id="rst" class="hidden">RESET</button></div>
-<div id="ctl"><div class="cb" id="bcam"><svg class="ic"><use href="#i-cog"/></svg></div><div class="cb" id="bspk"><svg class="ic"><use href="#i-volume-high"/></svg></div><div class="cb on" id="bbell"><svg class="ic"><use href="#i-bell"/></svg></div><div class="cb rp" id="brp"><svg class="ic"><use href="#i-play"/></svg></div><div class="cb talk" id="btalk"><svg class="ic"><use href="#i-microphone"/></svg></div></div>
+<div id="ctl"><div class="cb" id="bcam"><svg class="ic"><use href="#i-cog"/></svg></div><div class="cb" id="bspk"><svg class="ic"><use href="#i-volume-high"/></svg></div><div class="cb rp" id="brp"><svg class="ic"><use href="#i-play"/></svg></div><div class="cb talk" id="btalk"><svg class="ic"><use href="#i-microphone"/></svg></div></div>
 <div id="prog" class="card hidden"><div id="ptitle"></div><progress id="pbar" max="1000" value="0"></progress><div class="r"><span id="ppct"></span><button class="b" id="pcancel" style="background:#d93025">Batal</button></div></div>
 <div id="dvr"><div id="dh"><div class="t">DVR — rekaman di kamera (kamera terus merekam)<div id="dtime"></div></div>
 <button class="b" id="dlive" style="background:#1aa03c">Terbaru</button><button class="b" id="dfind" style="background:#7850c8">Cari</button><button class="b" id="ddl" style="background:#1a73e8">Unduh</button><button class="b" id="dclr" style="background:#962828">Hapus Rekaman</button><button class="b" id="dclose" style="background:#d93025">Tutup</button></div>
@@ -96,141 +94,12 @@ button.b{border:none;border-radius:5px;padding:7px 12px;color:#fff;font-size:13p
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
-<script>
-// ============================================================ AI: deteksi gerak & gerakan manusia (100% lokal di browser)
-// Alur: VideoFrameProvider -> MotionDetector -> HumanDetector -> HumanTracker -> DetectionEventManager -> NotificationHandler
-// Event: NONE | MOTION_DETECTED | HUMAN_MOVING. Tidak ada face recognition / identifikasi orang. Tidak ada frame yang dikirim keluar.
-// Nonaktifkan: localStorage.setItem('cctv_ai_enabled','0') lalu muat ulang (kembali ke perilaku lama: gerak -> label + beep).
-const AI_CFG={
- motion:{w:64,h:48,sampleMs:200,pixDiff:20,bgDiff:35,bgRate:0.1,minRatio:0.005,confirm:2,holdMs:2000},
- human:{minScore:0.6,inferMs:200,iou:0.2,jump:1.0,lostMs:1500,minHits:2,windowMs:1500,moveThr:0.10,scaleThr:0.15,holdMs:2000},
- notify:{soundCooldownMs:8000},
- vehicles:['car','motorcycle','bus','truck']   // hanya digambar sebagai kotak (fitur lama); tidak memicu event
-};
-
-// ---- MotionDetector: frame differencing + background subtraction sederhana + ambang + filter noise. Tidak tahu apa-apa soal manusia.
-class MotionDetector{
- constructor(c){this.c=c;this.reset()}
- reset(){this.prev=null;this.bg=null;this.streak=0;this.lastActive=-1e9;this.ratio=0}
- /** g = Uint8Array gray (w*h). Mengembalikan true bila gerakan masih aktif (termasuk masa tahan). */
- process(g,now){
-  const c=this.c,n=g.length;
-  if(!this.prev||this.prev.length!==n){this.prev=Uint8Array.from(g);this.bg=Float32Array.from(g);this.ratio=0;return this.active(now)}
-  let ch=0;const p=this.prev,b=this.bg;
-  for(let i=0;i<n;i++){const v=g[i];if(Math.abs(v-p[i])>c.pixDiff||Math.abs(v-b[i])>c.bgDiff)ch++;b[i]+=c.bgRate*(v-b[i]);p[i]=v}
-  this.ratio=ch/n;
-  this.streak=this.ratio>=c.minRatio?this.streak+1:0;          // filter noise: harus terjadi di >= N sampel berturut-turut
-  if(this.streak>=c.confirm)this.lastActive=now;
-  return this.active(now)}
- active(now){return now-this.lastActive<this.c.holdMs}
-}
-
-// ---- HumanTracker: pencocokan IoU (lalu jarak pusat untuk gerak cepat), toleransi hilang sementara, ambang gerak.
-// Semua koordinat dinormalisasi 0..1 sehingga ambang tidak bergantung resolusi. aspect = lebar/tinggi frame.
-const _iou=(a,b)=>{const x1=Math.max(a.x,b.x),y1=Math.max(a.y,b.y),x2=Math.min(a.x+a.w,b.x+b.w),y2=Math.min(a.y+a.h,b.y+b.h);
- const i=Math.max(0,x2-x1)*Math.max(0,y2-y1),u=a.w*a.h+b.w*b.h-i;return u>0?i/u:0};
-class HumanTracker{
- constructor(c){this.c=c;this.reset()}
- reset(){this.tracks=[];this.nextId=1}
- update(dets,now,aspect){
-  const c=this.c,T=this.tracks,ut=new Set(),ud=new Set(),pr=[];
-  T.forEach((t,ti)=>dets.forEach((d,di)=>{const v=_iou(t.box,d);if(v>=c.iou)pr.push([-v,ti,di])}));
-  pr.sort((a,b)=>a[0]-b[0]);
-  for(const[,ti,di]of pr){if(ut.has(ti)||ud.has(di))continue;ut.add(ti);ud.add(di);this._set(T[ti],dets[di],now)}
-  const p2=[];
-  T.forEach((t,ti)=>{if(ut.has(ti))return;dets.forEach((d,di)=>{if(ud.has(di))return;
-   const dx=((t.box.x+t.box.w/2)-(d.x+d.w/2))*aspect,dy=(t.box.y+t.box.h/2)-(d.y+d.h/2),dist=Math.hypot(dx,dy);
-   if(dist<=c.jump*Math.max(d.h,d.w*aspect))p2.push([dist,ti,di])})});
-  p2.sort((a,b)=>a[0]-b[0]);
-  for(const[,ti,di]of p2){if(ut.has(ti)||ud.has(di))continue;ut.add(ti);ud.add(di);this._set(T[ti],dets[di],now)}
-  dets.forEach((d,di)=>{if(ud.has(di))return;const t={id:this.nextId++,box:d,score:d.score,lastSeen:now,hits:0,hist:[],moving:false};this._set(t,d,now);T.push(t)});
-  this.tracks=T.filter(t=>now-t.lastSeen<=c.lostMs);              // toleransi: track bertahan sebentar walau tidak terdeteksi
-  for(const t of this.tracks)t.moving=t.lastSeen===now&&t.hits>=c.minHits&&this._moving(t,aspect);
-  return this.tracks}
- _set(t,d,now){t.box=d;t.score=d.score;t.lastSeen=now;t.hits++;t.hist.push({t:now,cx:d.x+d.w/2,cy:d.y+d.h/2,h:d.h});
-  while(t.hist.length&&now-t.hist[0].t>this.c.windowMs)t.hist.shift()}
- _moving(t,aspect){
-  const c=this.c,b=t.box,ref=Math.max(b.h,b.w*aspect),cx=b.x+b.w/2,cy=b.y+b.h/2;
-  for(const p of t.hist){
-   if(p.t===t.lastSeen)continue;
-   if(Math.hypot((cx-p.cx)*aspect,cy-p.cy)/ref>=c.moveThr)return true;      // pusat bergeser >= 10% ukuran badan
-   if(Math.abs(b.h-p.h)/Math.max(b.h,p.h)>=c.scaleThr)return true}          // mendekat/menjauh dari kamera
-  return false}
-}
-
-// ---- DetectionEventManager: gabungkan motion + manusia jadi satu event; HUMAN_MOVING selalu diprioritaskan; deduplikasi (emit hanya saat tipe berubah).
-class DetectionEventManager{
- constructor(c,onEvent){this.c=c;this.onEvent=onEvent;this.cameraId='';this.reset()}
- reset(){this.type='NONE';this.motion=false;this.lastHuman=-1e9;this.conf=0;this.boxes=[]}
- setCamera(id){this.cameraId=id||''}
- onMotion(active,now){this.motion=active;this._eval(now)}
- /** tracks dari HumanTracker. Manusia dianggap bergerak hanya bila ada gerakan visual (gerbang false-positive). */
- onHumans(tracks,now){
-  const mv=this.motion?tracks.filter(t=>t.moving):[];
-  if(mv.length){this.lastHuman=now;this.conf=Math.max(...mv.map(t=>t.score));this.boxes=mv.map(t=>({x:t.box.x,y:t.box.y,w:t.box.w,h:t.box.h}))}
-  this._eval(now)}
- _eval(now){
-  const t=now-this.lastHuman<this.c.holdMs?'HUMAN_MOVING':this.motion?'MOTION_DETECTED':'NONE';
-  if(t===this.type)return;
-  this.type=t;
-  this.onEvent({type:t,timestamp:Date.now(),cameraId:this.cameraId,confidence:t==='HUMAN_MOVING'?this.conf:null,boxes:t==='HUMAN_MOVING'?this.boxes:[]})}
-}
-
-// ---- NotificationHandler: teks + suara. Teks/suara memakai elemen & beep yang sudah ada (tidak ada desain baru).
-// HUMAN_MOVING = notifikasi lama (label merah + beep 880 Hz). MOTION_DETECTED = hanya tulisan, tanpa suara.
-class NotificationHandler{
- constructor(c,sink){this.c=c;this.s=sink;this.lastSeries=-1e9}
- reset(){this.lastSeries=-1e9}
- handle(ev,now){
-  if(ev.type==='HUMAN_MOVING'){this.s.showLabel(this.s.humanText,true);
-   if(now-this.lastSeries>=this.c.soundCooldownMs){this.lastSeries=now;this.s.startBeep()}}   // 1 rangkaian beep per episode + cooldown
-  else if(ev.type==='MOTION_DETECTED'){this.s.showLabel('Motion detected',false);this.s.stopBeep()}
-  else{this.s.hideLabel();this.s.stopBeep()}}
-}
-
-
-// ---- VideoFrameProvider: mengambil frame terbaru dari pipeline stream CCTV yang sudah ada (bukan kamera lokal), diturunkan ke gray 64x48.
-class VideoFrameProvider{
- constructor(c){this.c=c;this.cv=document.createElement('canvas');this.cv.width=c.w;this.cv.height=c.h;
-  this.x=this.cv.getContext('2d',{willReadFrequently:true});this.g=new Uint8Array(c.w*c.h);this.last=0}
- sample(bm,now){if(now-this.last<this.c.sampleMs)return null;this.last=now;
-  this.x.drawImage(bm,0,0,this.c.w,this.c.h);const d=this.x.getImageData(0,0,this.c.w,this.c.h).data;
-  for(let i=0,j=0;i<d.length;i+=4,j++)this.g[j]=(d[i]*77+d[i+1]*150+d[i+2]*29)>>8;return this.g}
-}
-
-// ---- HumanDetector: COCO-SSD (TensorFlow.js, lite_mobilenet_v2), kategori 'person'. Inferensi lokal; WebGL, fallback CPU.
-// Dilewati bila inferensi sebelumnya belum selesai (tidak ada antrean). release() membuang model & tensor.
-class HumanDetector{
- constructor(c,vehicles){this.c=c;this.vehicles=vehicles;this.model=null;this.loading=null;this.busy=false;this.last=0;this.gen=0}
- load(){
-  if(this.model||this.loading||!window.cocoSsd||!window.tf)return this.loading;
-  const gen=this.gen;
-  this.loading=(async()=>{try{let ok=false;try{ok=await tf.setBackend('webgl')}catch(e){}
-   if(!ok){try{await tf.setBackend('cpu')}catch(e){}}
-   await tf.ready();const m=await cocoSsd.load({base:'lite_mobilenet_v2'});
-   if(gen!==this.gen){try{m.dispose()}catch(e){}}else this.model=m}catch(e){}finally{this.loading=null}})();
-  return this.loading}
- release(){this.gen++;const m=this.model;this.model=null;this.busy=false;this.loading=null;if(m){try{m.dispose()}catch(e){}}}
- infer(canvas,now){
-  if(!this.model||this.busy||!canvas.width||now-this.last<this.c.inferMs)return null;
-  this.last=now;this.busy=true;const gen=this.gen,W=canvas.width,H=canvas.height,c=this.c;
-  return this.model.detect(canvas,20,c.minScore).then(p=>{
-   if(gen!==this.gen)return null;
-   const persons=[],draw=[];
-   for(const o of p){if(o.score<c.minScore)continue;
-    if(o.class==='person'){persons.push({x:o.bbox[0]/W,y:o.bbox[1]/H,w:o.bbox[2]/W,h:o.bbox[3]/H,score:o.score});draw.push(o)}
-    else if(this.vehicles.includes(o.class))draw.push(o)}
-   return{persons,draw,W,H}}).catch(()=>null).finally(()=>{if(gen===this.gen)this.busy=false})}
-}
-</script>
 <script>
 const $=id=>document.getElementById(id);
 const ic=n=>'<svg class="ic"><use href="#i-'+n+'"/></svg>';
 const loadBool=k=>{try{return localStorage.getItem(k)==='1'}catch(e){return false}};
 const saveBool=(k,v)=>{try{localStorage.setItem(k,v?'1':'0')}catch(e){}};
-const K_AUD='cctv_audio_muted',K_BEEP='cctv_beep_muted',K_RAUD='cctv_replay_muted';
+const K_AUD='cctv_audio_muted',K_RAUD='cctv_replay_muted';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function toast(m,ms=2800){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),ms)}
 function showProg(title,f,cancel){$('prog').classList.remove('hidden');$('ptitle').textContent=title;const p=$('pbar');if(f<0){p.removeAttribute('value');$('ppct').textContent='Mohon tunggu…'}else{p.value=Math.round(Math.min(1,f)*1000);$('ppct').textContent=Math.round(Math.min(1,f)*100)+'%'}$('pcancel').style.display=cancel?'':'none'}
@@ -245,7 +114,7 @@ window.CAM_SELF=false;
 const SELF_LAN=(window.CAM_SELF&&location.protocol==='http:')?location.host:null;
 let ac=null,started=false,tunnelUrl=null,camIps='',camPort=0,cameraOnline=false,ws=null,connId=0,retry=0,retryT=null;
 let lanPerm=null,lanBlocked=false,lanMode=false,lanFails=0,lanBadUntil=0,lanIdx=0,fbConnected=false,presenceWanted=false,camInfoLoaded=false,camWaitUntil=Date.now()+4000,probing=false,streaming=false,lastFrameAt=0,info=null;
-let isAudioMuted=loadBool(K_AUD),isBeepMuted=loadBool(K_BEEP),isTalking=false,replayOpen=false;
+let isAudioMuted=loadBool(K_AUD),isTalking=false,replayOpen=false;
 const enc=new TextEncoder(),dec=new TextDecoder();
 
 // ------------------------------------------------------------ autentikasi & pairing (sama dengan Protocol.java / Access.java)
@@ -361,59 +230,25 @@ function adpcm(buf){const c=new Uint8Array(buf);if(c.length<7)return null;const 
  for(let i=1;i<n;i++){let code;if(hi)code=(c[r]>>4)&15;else code=c[r++]&15;hi=!hi;const st=STEP[idx];let vp=st>>3;if(code&4)vp+=st;if(code&2)vp+=st>>1;if(code&1)vp+=st>>2;
   pred+=(code&8)?-vp:vp;pred=Math.max(-32768,Math.min(32767,pred));idx=Math.max(0,Math.min(88,idx+IDX[code]));out[i]=pred/32768}return{rate,pcm:out}}
 
-// ------------------------------------------------------------ suara live: audio kamera + beep motion (dimute saat DVR terbuka)
-let gain=null,nextT=0,beepI=null,beepN=0,isBeeping=false,beepOsc=null;
+// ------------------------------------------------------------ suara live: audio kamera (termasuk beep deteksi dari kamera) (dimute saat DVR terbuka)
+let gain=null,nextT=0;
 function applyVol(){if(gain)gain.gain.value=(isAudioMuted||replayOpen||isTalking)?0:1}
 function onCamAudio(buf){if(!ac||replayOpen||isAudioMuted||isTalking||buf.byteLength<=3)return;const u=new Uint8Array(buf,0,3),rate=u[1]|(u[2]<<8),pcm=new Int16Array(buf.slice(3,3+((buf.byteLength-3)&~1)));
  const ab=ac.createBuffer(1,pcm.length,rate),d=ab.getChannelData(0);for(let i=0;i<pcm.length;i++)d[i]=pcm[i]/32768;const s=ac.createBufferSource();s.buffer=ab;s.connect(gain);
  const t=Math.max(ac.currentTime+.15,nextT);s.start(t);nextT=t+ab.duration}
-function playBeep(){if(replayOpen||!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.connect(g);g.connect(ac.destination);o.frequency.value=880;g.gain.setValueAtTime(.3,ac.currentTime);g.gain.exponentialRampToValueAtTime(.01,ac.currentTime+.5);o.start();o.stop(ac.currentTime+.5);beepOsc=o;o.onended=()=>{if(beepOsc===o)beepOsc=null}}
-function startBeep(){if(isBeeping||isBeepMuted||replayOpen)return;isBeeping=true;beepN=0;beepI=setInterval(()=>{if(replayOpen||beepN>=10){stopBeep();return}playBeep();beepN++},1000)}
-function stopBeep(){clearInterval(beepI);beepI=null;isBeeping=false;beepN=0}
-function silenceBeepNow(){stopBeep();if(beepOsc){try{beepOsc.stop()}catch(e){}beepOsc=null}}
 $('bspk').onclick=()=>{isAudioMuted=!isAudioMuted;saveBool(K_AUD,isAudioMuted);styleBtns();applyVol()};
-$('bbell').onclick=()=>{isBeepMuted=!isBeepMuted;saveBool(K_BEEP,isBeepMuted);if(isBeepMuted)stopBeep();styleBtns()};
-function styleBtns(){$('bspk').innerHTML=ic(isAudioMuted?'volume-off':'volume-high');$('bbell').innerHTML=ic(isBeepMuted?'bell-off':'bell');$('bbell').classList.toggle('on',!isBeepMuted)}
+function styleBtns(){$('bspk').innerHTML=ic(isAudioMuted?'volume-off':'volume-high')}
 
-// ------------------------------------------------------------ video live + deteksi gerak/objek
-const vid=$('vid'),vctx=vid.getContext('2d'),box=$('box'),mc=document.createElement('canvas');mc.width=64;mc.height=48;const mx=mc.getContext('2d',{willReadFrequently:true});
-let decoding=false,lastPx=null,lastMo=0,motionT=null,model=null,lastDet=0,detBusy=false,zoom=1,px=0,py=0;
+// ------------------------------------------------------------ video live
+const vid=$('vid'),vctx=vid.getContext('2d');
+let decoding=false,zoom=1,px=0,py=0;
 async function onVideo(buf){lastFrameAt=Date.now();if(decoding)return;decoding=true;
  try{const bm=await createImageBitmap(new Blob([new Uint8Array(buf,1)],{type:'image/jpeg'}));if(vid.width!==bm.width||vid.height!==bm.height){vid.width=bm.width;vid.height=bm.height}vctx.drawImage(bm,0,0);
   if(!streaming){streaming=true;$('wait').classList.add('hidden')}
-  const now=performance.now();if(AI_ON)aiFrame(bm,now);else legacyDetect(bm,now);
   bm.close()}catch(e){}finally{decoding=false}}
-// ---- Perilaku LAMA (dipakai bila AI dinonaktifkan): gerak -> label + beep, deteksi objek COCO-SSD tanpa logika event.
-function legacyDetect(bm,now){
-if(now-lastMo>=200){lastMo=now;mx.drawImage(bm,0,0,64,48);const cur=mx.getImageData(0,0,64,48).data;
-   if(lastPx){let d=0;for(let i=0;i<cur.length;i+=4)d+=Math.abs(cur[i]-lastPx[i])+Math.abs(cur[i+1]-lastPx[i+1])+Math.abs(cur[i+2]-lastPx[i+2]);
-    if(d/(64*48*3)>1.5){$('motion').classList.remove('hidden');startBeep();clearTimeout(motionT);motionT=setTimeout(()=>{$('motion').classList.add('hidden');stopBeep()},2000)}}lastPx=cur}
-  if(model&&now-lastDet>=200&&!detBusy){lastDet=now;detBusy=true;model.detect(vid).then(p=>{box.width=vid.width;box.height=vid.height;const x=box.getContext('2d');x.clearRect(0,0,box.width,box.height);
-   p.forEach(o=>{if(['person','car','motorcycle','bus','truck'].includes(o.class)&&o.score>.6){x.strokeStyle=x.fillStyle='#f00';x.lineWidth=4;x.font='18px Arial';x.strokeRect(...o.bbox);x.fillText(o.class+' '+Math.round(o.score*100)+'%',o.bbox[0],o.bbox[1]>20?o.bbox[1]-5:o.bbox[1]+o.bbox[3]+20)}})}).catch(()=>{}).finally(()=>detBusy=false)}
-}
-// ---- AI: perangkaian komponen
-const AI_ON=!(()=>{try{return localStorage.getItem('cctv_ai_enabled')==='0'}catch(e){return false}})();
-const aiFrames=new VideoFrameProvider(AI_CFG.motion),aiMotion=new MotionDetector(AI_CFG.motion),aiHuman=new HumanDetector(AI_CFG.human,AI_CFG.vehicles),aiTracker=new HumanTracker(AI_CFG.human);
-const aiNotify=new NotificationHandler(AI_CFG.notify,{humanText:$('motion').textContent,   // teks notifikasi manusia = teks lama di #motion
- showLabel(t){const e=$('motion');e.textContent=t;e.classList.remove('hidden')},hideLabel(){$('motion').classList.add('hidden')},
- startBeep(){startBeep()},stopBeep(){stopBeep()}});
-const aiEvents=new DetectionEventManager(AI_CFG.human,ev=>aiNotify.handle(ev,performance.now()));
-function aiDraw(res){box.width=vid.width;box.height=vid.height;const x=box.getContext('2d');x.clearRect(0,0,box.width,box.height);
- res.draw.forEach(o=>{x.strokeStyle=x.fillStyle='#f00';x.lineWidth=4;x.font='18px Arial';x.strokeRect(...o.bbox);x.fillText(o.class+' '+Math.round(o.score*100)+'%',o.bbox[0],o.bbox[1]>20?o.bbox[1]-5:o.bbox[1]+o.bbox[3]+20)})}
-function aiFrame(bm,now){
- if(aiStarted===false){aiStarted=true;aiHuman.load()}                      // model dimuat saat stream mulai
- aiEvents.setCamera(info&&info.name);
- const g=aiFrames.sample(bm,now);                                            // 1) frame terbaru, 2) motion (tidak bergantung pada model)
- if(g)aiEvents.onMotion(aiMotion.process(g,now),now);
- const r=aiHuman.infer(vid,now);                                             // 3) deteksi person (asinkron, tanpa antrean)
- if(r)r.then(res=>{if(!res||!streaming||!aiStarted)return;aiDraw(res);
-  const t=performance.now();aiEvents.onHumans(aiTracker.update(res.persons,t,res.W/res.H),t)})}   // 4) tracking 5-8) event + notifikasi
-let aiStarted=false;
-function aiStop(){aiStarted=false;aiHuman.release();aiTracker.reset();aiMotion.reset();aiEvents.reset();aiNotify.reset();aiFrames.last=0;
- const x=box.getContext('2d');x.clearRect(0,0,box.width,box.height)}
-function onStreamEnd(){streaming=false;aiStop();vctx.clearRect(0,0,vid.width,vid.height);lastPx=null;silenceBeepNow();$('motion').classList.add('hidden');clearTimeout(motionT)}
+function onStreamEnd(){streaming=false;vctx.clearRect(0,0,vid.width,vid.height);}
 // zoom & geser (roda mouse / cubit / seret); RST mengembalikan
-function applyZoom(){px=Math.min(0,Math.max(px,vwrapW()*(1-zoom)));py=Math.min(0,Math.max(py,vwrapH()*(1-zoom)));[vid,box].forEach(e=>e.style.transform=`translate(${px}px,${py}px) scale(${zoom})`);$('rst').classList.toggle('hidden',zoom<=1.001)}
+function applyZoom(){px=Math.min(0,Math.max(px,vwrapW()*(1-zoom)));py=Math.min(0,Math.max(py,vwrapH()*(1-zoom)));vid.style.transform=`translate(${px}px,${py}px) scale(${zoom})`;$('rst').classList.toggle('hidden',zoom<=1.001)}
 const vwrapW=()=>innerWidth,vwrapH=()=>innerHeight;
 $('vwrap').addEventListener('wheel',e=>{e.preventDefault();const z=Math.max(1,Math.min(5,zoom*(e.deltaY<0?1.15:1/1.15)));px=e.clientX-(e.clientX-px)*z/zoom;py=e.clientY-(e.clientY-py)*z/zoom;zoom=z;applyZoom()},{passive:false});
 const ptrs=new Map();let pd=0;
@@ -573,7 +408,7 @@ const dvrL={
  onEnd(id){if(id===playId&&playing){playing=false;$('dplay').innerHTML=ic('play')}}};
 function showJpeg(j){const u=URL.createObjectURL(new Blob([j],{type:'image/jpeg'}));dimg.onload=()=>{if(imgUrl)URL.revokeObjectURL(imgUrl);imgUrl=u};dimg.src=u}
 function msg(t){$('dmsg').textContent=t;$('dmsg').classList.toggle('hidden',!t)}
-function setReplayOpen(on){replayOpen=on;if(on)silenceBeepNow();applyVol();
+function setReplayOpen(on){replayOpen=on;applyVol();
  // DVR terbuka: audio live ditahan; audio rekaman diputar oleh DVR
  if(on){nextT=0}}
 function openDvr(){if(!info||info.frames<=0){toast('Belum ada rekaman di kamera (atau kamera belum terhubung).');return}
@@ -812,7 +647,7 @@ async function encodeMp4(fr,au){const first=fr[0].ts;let bm=await createImageBit
 
 // ------------------------------------------------------------ mulai
 function begin(){if(started)return;ac=new (window.AudioContext||window.webkitAudioContext)();ac.resume();gain=ac.createGain();gain.connect(ac.destination);applyVol();styleBtns();
- if(!AI_ON&&window.cocoSsd)cocoSsd.load().then(m=>model=m).catch(()=>{});started=true;lanPermWatch();listen();updateInfo()}
+ started=true;lanPermWatch();listen();updateInfo()}
 $('bpick').onclick=$('bhome').onclick=goHome;$('hadd').onclick=()=>{dlg('<h3>Tambah kamera</h3><button class="b btn" id="a1" style="background:#1a73e8">Scan QR</button><button class="b btn" id="a2">Masukkan kode</button><button class="b btn" id="a3" style="background:#555">Batal</button>');$('a1').onclick=scanQr;$('a2').onclick=askCode;$('a3').onclick=closeDlg};save();renderHome();
 db.ref('cctv/cameras').on('value',x=>{online=x.val()||{};if(atHome)renderHome()});
 styleBtns();
