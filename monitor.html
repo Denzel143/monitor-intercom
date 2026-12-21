@@ -263,6 +263,22 @@ function xor(key,iv,d){let bl;return d.map((x,i)=>{if(i%32===0)bl=hmac(key,'s|'+
 function seal(key,text){const iv=rnd(16),d=hex(xor(key,iv,utf(text)));return{iv,d,mac:hex(hmac(key,'m|'+iv+'|'+d))}}
 function unseal(key,x){return x&&x.mac===hex(hmac(key,'m|'+x.iv+'|'+x.d))?new TextDecoder().decode(xor(key,x.iv,unhex(x.d))):null}
 
+// ------------------------------------------------------------ gambar: AES-256-CTR -> Hill -> Affine -> Caesar (lihat FrameCipher.java)
+const SBOX=(()=>{const s=new Uint8Array(256),x=a=>((a<<1)^(a&128?27:0))&255;let p=1,q=1;do{p=p^x(p);q^=q<<1;q^=q<<2;q^=q<<4;q&=255;if(q&128)q^=9;const r=n=>((q<<n)|(q>>(8-n)))&255;s[p]=q^r(1)^r(2)^r(3)^r(4)^99}while(p!==1);s[0]=99;return s})();
+function aesExpand(k){const w=new Uint8Array(240);w.set(k);for(let i=32,rc=1;i<240;i+=4){let t=Array.from(w.subarray(i-4,i));if(i%32===0){t=[SBOX[t[1]]^rc,SBOX[t[2]],SBOX[t[3]],SBOX[t[0]]];rc=(rc<<1)^(rc&128?283:0)}else if(i%32===16)t=t.map(v=>SBOX[v]);for(let j=0;j<4;j++)w[i+j]=w[i-32+j]^t[j]}return w}
+function aesBlock(w,inp,s,t){const x=a=>((a<<1)^(a&128?27:0))&255;for(let i=0;i<16;i++)s[i]=inp[i]^w[i];
+ for(let r=1;r<=14;r++){for(let c=0;c<4;c++)for(let y=0;y<4;y++)t[c*4+y]=SBOX[s[((c+y)&3)*4+y]];
+  if(r<14)for(let c=0;c<16;c+=4){const a=t[c],b=t[c+1],d=t[c+2],e=t[c+3],all=a^b^d^e;t[c]^=all^x(a^b);t[c+1]^=all^x(b^d);t[c+2]^=all^x(d^e);t[c+3]^=all^x(e^a)}
+  for(let i=0;i<16;i++)s[i]=t[i]^w[r*16+i]}return s}
+function frameCipher(key){const D=l=>hmac(key,'frame|'+l),inv=x=>{for(let i=1;i<256;i+=2)if(((x*i)&255)===1)return i},w=aesExpand(D('aes')),shift=D('caesar')[0],f=D('affine'),ai=inv(f[0]|1),b=f[1],h=D('hill'),h0=h[0]|1,h1=h[1]&254,h2=h[2],h3=h[3]|1,d=inv((h0*h3-h1*h2)&255),i0=(d*h3)&255,i1=(-d*h1)&255,i2=(-d*h2)&255,i3=(d*h0)&255;
+ return(u,head)=>{if(u.length<head+17||u[head]!==0xE4)return null;const n=u.length-head-17,ctr=u.slice(head+1,head+17),s=new Uint8Array(16),t=new Uint8Array(16),out=new Uint8Array(head+n),p=out.subarray(head);out.set(u.subarray(0,head));
+  for(let o=0;o<n;o+=16){aesBlock(w,ctr,s,t);for(let i=0;i<16&&o+i<n;i++)p[o+i]=u[head+17+o+i]^s[i];for(let i=15;i>=0;i--){ctr[i]++;if(ctr[i])break}}
+  for(let i=0;i+1<n;i+=2){const x=p[i],y=p[i+1];p[i]=i0*x+i1*y;p[i+1]=i2*x+i3*y}
+  for(let i=0;i<n;i++)p[i]=ai*(p[i]-b)-shift;return out}}
+// pesan biner -> polos; null = dibuang
+function decodeMsg(buf){const u=new Uint8Array(buf),t=u[0];let head;if(t===1)head=1;else if(t===6&&u.length>21)head=21;else if(t===7&&u.length>13&&u[13]!==0x41)head=13;else return buf;
+ const o=sess&&sess.frames&&sess.frames(u,head);return o?o.buffer:null}
+
 let store={monId:'',cams:[],cur:''};
 try{Object.assign(store,JSON.parse(localStorage.getItem('cctv_store')||'{}'))}catch(e){}
 if(!store.monId)store.monId=rnd(16);
@@ -281,9 +297,9 @@ function onText(txt){let m;try{m=JSON.parse(txt)}catch(e){return}
    store.cams=store.cams.filter(c=>c.id!==m.cam).concat({id:m.cam,key:k,name:m.name||''});toast('Kamera ditambahkan');pairing=null;closeDlg();useCam(m.cam)}return}
  if(!sess)return;const key=unhex(sess.cam.key),tr=()=>sess.cam.id+'|'+store.monId+'|'+sess.n+'|'+sess.nc;
  if(m.t==='challenge'&&!sess.ok){sess.nc=m.n;if(m.proof!==hex(hmac(key,'cam|'+tr()))){failAuth(DENY.not_paired);return}sendText({t:'auth',proof:hex(hmac(key,'mon|'+tr()))})}
- else if(m.t==='ok'&&sess.nc){clearTimeout(authT);sess.ok=true;retry=0;authMsg='';if(m.name!==undefined){sess.cam.name=m.name;save()}setConn('');showWait();remote.cmd('info');if(pending){const p=pending;pending=null;p()}}
+ else if(m.t==='ok'&&sess.nc){clearTimeout(authT);const fk=unseal(hmac(key,'enc|'+sess.n+'|'+sess.nc),m.fk);if(fk&&fk.length===64)sess.frames=frameCipher(unhex(fk));sess.ok=true;retry=0;authMsg='';if(m.name!==undefined){sess.cam.name=m.name;save()}setConn('');showWait();remote.cmd('info');if(pending){const p=pending;pending=null;p()}}
  else if(m.t==='result'&&opWait){const f=opWait;opWait=null;f(m)}}
-function sendOp(op,args){if(!remote.ready())return false;sess.seq++;sendText({t:'op',box:seal(hmac(unhex(sess.cam.key),'enc|'+sess.n+'|'+sess.nc),JSON.stringify(Object.assign({},args,{op,seq:sess.seq})))});return true}
+function sendOp(op,args){if(!remote.ready())return false;sess.seq++;args=Object.assign({},args);for(const k of['pw','old','new'])if(k in args)args[k]=hex(sha256(utf(args[k])));sendText({t:'op',box:seal(hmac(unhex(sess.cam.key),'enc|'+sess.n+'|'+sess.nc),JSON.stringify(Object.assign({},args,{op,seq:sess.seq})))});return true}
 function askPw(title,op,args){dlg(`<h3>${title}</h3><input id="pw" type="password" placeholder="Password kamera"><button class="b btn" id="p1" style="background:#1a73e8">Lanjut</button><button class="b btn" id="p2" style="background:#555">Batal</button>`);$('p2').onclick=closeDlg;
  $('p1').onclick=()=>{const pw=$('pw').value;closeDlg();if(!sendOp(op,Object.assign({pw},args))){toast('Kamera belum terhubung');return}showProg(title+'…',-1,false);const t=setTimeout(()=>{opWait=null;hideProg();toast('Kamera tidak menjawab')},10000);
   opWait=r=>{clearTimeout(t);hideProg();toast(r.ok?title+' — berhasil':r.msg);if(r.ok)remote.cmd('info')}}}
@@ -426,7 +442,7 @@ function connectWs(){clearTimeout(retryT);if(!started||(!pairing&&(atHome||!curC
  ws=w;w.binaryType='arraybuffer';lanMode=useLan;setPresence(!useLan);setConn(useLan?'Menyambung ke kamera (WiFi)…':'Menyambung…');showWait();
  const to=useLan?setTimeout(()=>{if(ws===w&&w.readyState!==1)try{w.close()}catch(e){}},4000):0;
  w.onopen=()=>{if(connId!==id)return;clearTimeout(to);if(useLan){lanFails=0;cameraOnline=true}authT=setTimeout(()=>{if(ws===w)w.close()},20000);greet()};
- w.onmessage=e=>{if(connId!==id)return;if(typeof e.data==='string'){onText(e.data);return}if(!sess||!sess.ok||e.data.byteLength<2)return;const t=new Uint8Array(e.data,0,1)[0];if(t===1)onVideo(e.data);else if(t===2)onCamAudio(e.data);else if(t>=5&&t<=7)remote.onMessage(e.data)};
+ w.onmessage=e=>{if(connId!==id)return;if(typeof e.data==='string'){onText(e.data);return}if(!sess||!sess.ok||e.data.byteLength<2)return;const d=decodeMsg(e.data);if(!d)return;const t=new Uint8Array(d,0,1)[0];if(t===1)onVideo(d);else if(t===2)onCamAudio(d);else if(t>=5&&t<=7)remote.onMessage(d)};
  w.onclose=ev=>{clearTimeout(to);if(connId!==id)return;if(pairing&&(pairing.waiting||ev.code===4004)){failAuth(ev.code===4004?DENY.bad_code:'Pairing terputus / waktu habis');return}sess=null;if(lanMode){lanFails++;lanIdx++;if(lanFails>=2)lanBadUntil=Date.now()+Math.min(10000*2**Math.min(lanFails-2,4),120000);lanMode=false}
   ws=null;remote.reset();setConn('Menyambung ulang…');if(streaming)onStreamEnd();showWait();retrySoon()};w.onerror=()=>{}}
 function listen(){
