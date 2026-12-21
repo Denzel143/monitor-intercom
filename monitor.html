@@ -78,7 +78,7 @@ button.b{border:none;border-radius:5px;padding:7px 12px;color:#fff;font-size:13p
 <div id="start"><div><h2>CCTV Monitor</h2><p>Ketuk untuk memulai.</p><button class="b" id="startbtn">Mulai</button></div></div>
 <div id="vwrap"><canvas id="vid"></canvas><canvas id="box"></canvas></div>
 <div id="info" class="card"><b>RAM kamera</b><div id="rambar"><div id="ramfill"></div></div><div id="ramtxt">— MB / — MB</div><div id="dur">Kamera belum terhubung</div><div class="bt" id="batm"></div><div class="bt" id="batc"></div><div id="batwarn" class="hidden"></div><button class="b hidden" id="blan" style="margin-top:6px;background:#1a73e8;width:100%"><svg class="ic"><use href="#i-wifi"/></svg> Pakai WiFi lokal</button></div>
-<div id="pill" class="hidden"></div><div id="wait"><h3>Monitor Penerima</h3><p id="waitp">Menunggu…</p></div><div id="motion" class="hidden">MOTION DETECTED</div>
+<div id="pill" class="hidden"></div><div id="wait"><h3>Monitor Penerima</h3><p id="waitp">Menunggu…</p><button class="b btn" id="bpick" style="pointer-events:auto">Kamera…</button></div><div id="motion" class="hidden">MOTION DETECTED</div>
 <button id="rst" class="hidden">RST</button>
 <div id="ctl"><div class="cb" id="bcam"><svg class="ic"><use href="#i-cog"/></svg></div><div class="cb" id="bspk"><svg class="ic"><use href="#i-volume-high"/></svg></div><div class="cb on" id="bbell"><svg class="ic"><use href="#i-bell"/></svg></div><div class="cb rp" id="brp"><svg class="ic"><use href="#i-play"/></svg></div><div class="cb talk" id="btalk"><svg class="ic"><use href="#i-microphone"/></svg></div></div>
 <div id="prog" class="card hidden"><div id="ptitle"></div><progress id="pbar" max="1000" value="0"></progress><div class="r"><span id="ppct"></span><button class="b" id="pcancel" style="background:#d93025">Batal</button></div></div>
@@ -244,8 +244,56 @@ let lanPerm=null,lanBlocked=false,lanMode=false,lanFails=0,lanBadUntil=0,lanIdx=
 let isAudioMuted=loadBool(K_AUD),isBeepMuted=loadBool(K_BEEP),isTalking=false,replayOpen=false;
 const enc=new TextEncoder(),dec=new TextDecoder();
 
+// ------------------------------------------------------------ autentikasi & pairing (sama dengan Protocol.java / Access.java)
+// SHA-256 ditulis sendiri: crypto.subtle tidak ada di halaman http://IP-kamera
+const K256=(()=>{const k=[];for(let n=2;k.length<64;n++){let p=true;for(let d=2;d*d<=n;d++)if(n%d===0){p=false;break}if(p)k.push((Math.cbrt(n)%1*4294967296)>>>0)}return k})();
+function sha256(d){const l=d.length,n=((l+72)>>6)<<6,m=new Uint8Array(n),v=new DataView(m.buffer);m.set(d);m[l]=128;v.setUint32(n-8,Math.floor(l/536870912));v.setUint32(n-4,(l*8)>>>0);
+ const h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19],w=new Int32Array(64),r=(x,y)=>(x>>>y)|(x<<(32-y));
+ for(let o=0;o<n;o+=64){for(let i=0;i<64;i++)w[i]=i<16?v.getInt32(o+i*4):(w[i-16]+(r(w[i-15],7)^r(w[i-15],18)^(w[i-15]>>>3))+w[i-7]+(r(w[i-2],17)^r(w[i-2],19)^(w[i-2]>>>10)))|0;
+  let[a,b,c,e0,e,f,g,j]=h;for(let i=0;i<64;i++){const t=(j+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+K256[i]+w[i])|0,u=((r(a,2)^r(a,13)^r(a,22))+((a&b)^(a&c)^(b&c)))|0;j=g;g=f;f=e;e=(e0+t)|0;e0=c;c=b;b=a;a=(t+u)|0}
+  [a,b,c,e0,e,f,g,j].forEach((x,i)=>h[i]=(h[i]+x)|0)}
+ const out=new Uint8Array(32),ov=new DataView(out.buffer);h.forEach((x,i)=>ov.setInt32(i*4,x));return out}
+const utf=s=>new TextEncoder().encode(s),hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join(''),unhex=s=>new Uint8Array((s.match(/../g)||[]).map(x=>parseInt(x,16))),rnd=n=>hex(crypto.getRandomValues(new Uint8Array(n)));
+function hmac(key,str){if(key.length>64)key=sha256(key);const msg=utf(str),a=new Uint8Array(64+msg.length),b=new Uint8Array(96);for(let i=0;i<64;i++){a[i]=(key[i]||0)^54;b[i]=(key[i]||0)^92}a.set(msg,64);b.set(sha256(a),64);return sha256(b)}
+function xor(key,iv,d){let bl;return d.map((x,i)=>{if(i%32===0)bl=hmac(key,'s|'+iv+'|'+i/32);return x^bl[i%32]})}
+function seal(key,text){const iv=rnd(16),d=hex(xor(key,iv,utf(text)));return{iv,d,mac:hex(hmac(key,'m|'+iv+'|'+d))}}
+function unseal(key,x){return x&&x.mac===hex(hmac(key,'m|'+x.iv+'|'+x.d))?new TextDecoder().decode(xor(key,x.iv,unhex(x.d))):null}
+
+let store={monId:'',cams:[],cur:''};
+try{Object.assign(store,JSON.parse(localStorage.getItem('cctv_store')||'{}'))}catch(e){}
+if(!store.monId)store.monId=rnd(16);
+const save=()=>{try{localStorage.setItem('cctv_store',JSON.stringify(store))}catch(e){toast('Penyimpanan browser diblokir: pairing tidak tersimpan')}};
+const curCam=()=>store.cams.find(c=>c.id===store.cur)||store.cams[0]||null;
+let sess=null,pairing=null,authMsg='',opWait=null,refCam=null,authT=null;
+const DENY={not_paired:'Monitor ini tidak lagi dipasangkan. Pairing ulang lewat menu Kamera.',rejected:'Pairing ditolak di kamera',bad_code:'Kode pairing salah / sudah tidak berlaku',busy:'Kamera sedang melayani pairing lain atau belum punya password'};
+const sendText=o=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))};
+function failAuth(why){pairing=null;authMsg=why;closeWs();if(streaming)onStreamEnd();toast(why);showWait()}
+function greet(){if(pairing){const p=pairing,name=('Web '+(navigator.platform||'browser')).slice(0,40);sendText({t:'pair',mon:store.monId,name,n:p.n,proof:hex(hmac(p.key,'pair-req|'+store.monId+'|'+p.n+'|'+name))})}
+ else{const c=curCam();sess={cam:c,n:rnd(16),nc:'',seq:0,ok:false};sendText({t:'hello',mon:store.monId,n:sess.n})}}
+function onText(txt){let m;try{m=JSON.parse(txt)}catch(e){return}
+ if(m.t==='denied'){failAuth(DENY[m.reason]||'Ditolak kamera');return}
+ if(pairing){if(m.t==='pair-wait'){clearTimeout(authT);pairing.waiting=true;authMsg='Menunggu persetujuan: tekan Setujui di kamera lalu masukkan password kamera.';showWait()}
+  else if(m.t==='paired'){clearTimeout(authT);const k=unseal(hmac(pairing.key,'pair|'+pairing.n+'|'+m.n),m.box);if(!k||!/^[0-9a-f]{64}$/.test(k)||!/^[0-9a-f]{32}$/.test(m.cam)){failAuth('Balasan pairing tidak sah');return}
+   store.cams=store.cams.filter(c=>c.id!==m.cam).concat({id:m.cam,key:k,name:m.name||''});toast('Kamera ditambahkan');pairing=null;useCam(m.cam)}return}
+ if(!sess)return;const key=unhex(sess.cam.key),tr=()=>sess.cam.id+'|'+store.monId+'|'+sess.n+'|'+sess.nc;
+ if(m.t==='challenge'&&!sess.ok){sess.nc=m.n;if(m.proof!==hex(hmac(key,'cam|'+tr()))){failAuth(DENY.not_paired);return}sendText({t:'auth',proof:hex(hmac(key,'mon|'+tr()))})}
+ else if(m.t==='ok'&&sess.nc){clearTimeout(authT);sess.ok=true;retry=0;authMsg='';if(m.name!==undefined){sess.cam.name=m.name;save()}setConn('');showWait();remote.cmd('info');if(pending){const p=pending;pending=null;p()}}
+ else if(m.t==='result'&&opWait){const f=opWait;opWait=null;f(m)}}
+function sendOp(op,args){if(!remote.ready())return false;sess.seq++;sendText({t:'op',box:seal(hmac(unhex(sess.cam.key),'enc|'+sess.n+'|'+sess.nc),JSON.stringify(Object.assign({},args,{op,seq:sess.seq})))});return true}
+function askPw(title,op,args){dlg(`<h3>${title}</h3><input id="pw" type="password" placeholder="Password kamera"><button class="b btn" id="p1" style="background:#1a73e8">Lanjut</button><button class="b btn" id="p2" style="background:#555">Batal</button>`);$('p2').onclick=closeDlg;
+ $('p1').onclick=()=>{const pw=$('pw').value;closeDlg();if(!sendOp(op,Object.assign({pw},args))){toast('Kamera belum terhubung');return}showProg(title+'…',-1,false);const t=setTimeout(()=>{opWait=null;hideProg();toast('Kamera tidak menjawab')},10000);
+  opWait=r=>{clearTimeout(t);hideProg();toast(r.ok?title+' — berhasil':r.msg);if(r.ok)remote.cmd('info')}}}
+function watchCam(){if(refCam)refCam.off();refCam=null;camIps='';camPort=0;camInfoLoaded=false;cameraOnline=false;camWaitUntil=Date.now()+4000;const c=curCam();if(!c)return;
+ refCam=db.ref('cctv/cameras/'+c.id);refCam.on('value',s=>{camInfoLoaded=true;cameraOnline=s.exists()||(lanMode&&!!ws&&ws.readyState===1);const v=s.val()||{},ni=v.ip||'',np=+v.port||0,ch=ni!==camIps||np!==camPort;camIps=ni;camPort=np;
+  if(!cameraOnline&&streaming)onStreamEnd();if(ch&&started){lanBadUntil=0;lanFails=0;if(lanTarget()&&(!ws||!lanMode))connectWs()}showWait()})}
+function useCam(id){store.cur=id;save();authMsg='';pending=null;info=null;lanBadUntil=0;lanFails=0;lanIdx=0;retry=0;closeWs();if(streaming)onStreamEnd();watchCam();updateInfo();connectWs();showWait()}
+function camMenu(){const c=curCam();dlg('<h3>Kamera</h3>'+store.cams.map((x,i)=>`<button class="b btn" data-c="${i}">${x===c?'✓ ':''}${esc(x.name||x.id.slice(0,8))}</button>`).join('')+'<p>Tambah kamera: kode 20 karakter di bawah QR</p><input id="code" autocapitalize="characters" autocomplete="off"><button class="b btn" id="c1" style="background:#1a73e8">Pairing</button>'+(c?'<button class="b btn" id="c2">Hapus kamera terpilih</button>':'')+'<button class="b btn" id="c3" style="background:#555">Tutup</button>');
+ $('dlgbox').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{closeDlg();pairing=null;useCam(store.cams[+b.dataset.c].id)});
+ $('c1').onclick=()=>{const code=$('code').value.replace(/[\s-]/g,'').toUpperCase();if(!/^[A-HJ-NP-Z2-9]{20}$/.test(code)){toast('Kode pairing tidak valid');return}closeDlg();pairing={hash:hex(sha256(utf('cctv-pair|'+code))),key:sha256(utf('cctv-key|'+code)),n:rnd(16)};authMsg='Menghubungi kamera untuk pairing…';closeWs();if(streaming)onStreamEnd();retry=0;connectWs();showWait()};
+ if(c)$('c2').onclick=()=>{if(!confirm('Hapus kamera ini dari monitor?'))return;closeDlg();sendOp('unpair');store.cams=store.cams.filter(x=>x!==c);setTimeout(()=>useCam(''),300)};$('c3').onclick=closeDlg}
+
 // ------------------------------------------------------------ RemoteDvr (tipe 4 -> kamera; 5/6/7 <- kamera)
-const remote={ls:new Set(),ready:()=>!!(ws&&ws.readyState===1),nid:(Math.random()*1e9)|0,newId(){return ++this.nid},
+const remote={ls:new Set(),ready:()=>!!(ws&&ws.readyState===1&&sess&&sess.ok),nid:(Math.random()*1e9)|0,newId(){return ++this.nid},
  cmd(op,o){if(!this.ready())return false;const j=enc.encode(JSON.stringify(Object.assign({op},o||{})));const m=new Uint8Array(j.length+1);m[0]=4;m.set(j,1);ws.send(m);return true},
  play(id,from,to,fast,once,lo){this.cmd('play',{id,from,to,fast:!!fast,once:!!once,lo:!!lo})},stop(){this.cmd('stop')},
  thumbs(span,times){this.cmd('thumbs',{span,times})},clear(){return this.cmd('clear')},
@@ -332,7 +380,7 @@ $('rst').onclick=()=>{zoom=1;px=py=0;applyZoom()};
 
 // ------------------------------------------------------------ koneksi: LAN langsung bila bisa, selain itu relay lewat tunnel
 function waitText(){if(!tunnelUrl&&!lanTarget())return'Menunggu URL tunnel dari server…';if(!ws||ws.readyState!==1)return'Menghubungkan ke server…';if(!cameraOnline)return'Kamera offline.';return'Menunggu sinyal video dari kamera…'}
-function showWait(){updateLanBtn();if(streaming)return;$('waitp').textContent=waitText();$('wait').classList.remove('hidden')}
+function showWait(){updateLanBtn();if(streaming)return;$('waitp').textContent=authMsg||(curCam()?waitText():'Belum ada kamera. Ketuk Kamera untuk pairing.');$('wait').classList.remove('hidden')}
 // Halaman https (mis. github.io) TIDAK boleh membuka ws:// ke IP lokal (mixed content), jadi selalu lewat relay/internet.
 // Navigasi halaman penuh ke http://IP-kamera:port/ tidak diblokir; halaman yang dilayani kamera otomatis memakai WiFi lokal.
 function lanPages(){if(!camIps||camPort<=0)return[];return camIps.split(',').map(x=>x.trim()).filter(Boolean).map(ip=>'http://'+ip+':'+camPort+'/')}
@@ -348,30 +396,29 @@ function setConn(s){const p=$('pill');p.textContent=s||'';p.classList.toggle('hi
 // Halaman https memblokir ws:// (mixed content), maka otomatis memakai relay. Solusi: buka halaman ini dari kamera
 // (http://IP-kamera:8788/) — halaman yang dilayani kamera selalu memakai LAN langsung.
 function lanTarget(probe){if(Date.now()<lanBadUntil)return null;if(location.protocol==='https:'&&(lanPerm==='denied'||(!probe&&lanPerm!=='granted')))return null;if(SELF_LAN)return'ws://'+SELF_LAN;if(!camIps||camPort<=0)return null;const l=camIps.split(',').map(s=>s.trim()).filter(Boolean);return l.length?'ws://'+l[lanIdx%l.length]+':'+camPort:null}
-function setPresence(on){presenceWanted=on;if(!fbConnected)return;const r=db.ref('cctv/monitors/'+myId);if(on){r.onDisconnect().remove();r.set({ts:firebase.database.ServerValue.TIMESTAMP})}else r.remove()}
-function closeWs(){connId++;if(ws){const w=ws;ws=null;w.onclose=w.onerror=w.onmessage=w.onopen=null;try{w.close()}catch(e){}}remote.reset()}
+function setPresence(){}
+function closeWs(){sess=null;clearTimeout(authT);connId++;if(ws){const w=ws;ws=null;w.onclose=w.onerror=w.onmessage=w.onopen=null;try{w.close()}catch(e){}}remote.reset()}
 function retrySoon(){if(!started)return;retry++;clearTimeout(retryT);retryT=setTimeout(connectWs,Math.min(1000*retry,10000))}
-function connectWs(){clearTimeout(retryT);if(!started)return;const lan=lanTarget();if(!lan&&!camInfoLoaded&&Date.now()<camWaitUntil){retryT=setTimeout(connectWs,300);return}if(!lan&&!tunnelUrl){retryT=setTimeout(connectWs,3000);return}
+function connectWs(){clearTimeout(retryT);if(!started||(!pairing&&!curCam()))return;const lan=pairing&&!SELF_LAN?null:lanTarget();if(!pairing&&!lan&&!camInfoLoaded&&Date.now()<camWaitUntil){retryT=setTimeout(connectWs,300);return}if(!lan&&!tunnelUrl){retryT=setTimeout(connectWs,3000);return}
  closeWs();const id=connId,useLan=!!lan;let w;
- try{w=new WebSocket((useLan?lan:tunnelUrl.replace(/\/+$/,'').replace(/^http/i,'ws'))+'/ws?role=monitor')}catch(e){if(useLan){lanBlocked=true;lanFails++;lanBadUntil=Date.now()+60000;updateLanBtn()}retrySoon();return}
+ try{w=new WebSocket((useLan?lan:tunnelUrl.replace(/\/+$/,'').replace(/^http/i,'ws'))+'/ws?role=monitor'+(useLan?'':pairing?'&h='+pairing.hash:'&cam='+curCam().id))}catch(e){if(useLan){lanBlocked=true;lanFails++;lanBadUntil=Date.now()+60000;updateLanBtn()}retrySoon();return}
  ws=w;w.binaryType='arraybuffer';lanMode=useLan;setPresence(!useLan);setConn(useLan?'Menyambung ke kamera (WiFi)…':'Menyambung…');showWait();
  const to=useLan?setTimeout(()=>{if(ws===w&&w.readyState!==1)try{w.close()}catch(e){}},4000):0;
- w.onopen=()=>{if(connId!==id)return;clearTimeout(to);retry=0;if(useLan){lanFails=0;cameraOnline=true}setConn('');showWait();remote.cmd('info');if(pending){const p=pending;pending=null;p()}};
- w.onmessage=e=>{if(connId!==id||typeof e.data==='string'||e.data.byteLength<2)return;const t=new Uint8Array(e.data,0,1)[0];if(t===1)onVideo(e.data);else if(t===2)onCamAudio(e.data);else if(t>=5&&t<=7)remote.onMessage(e.data)};
- w.onclose=()=>{clearTimeout(to);if(connId!==id)return;if(lanMode){lanFails++;lanIdx++;if(lanFails>=2)lanBadUntil=Date.now()+Math.min(10000*2**Math.min(lanFails-2,4),120000);lanMode=false}
+ w.onopen=()=>{if(connId!==id)return;clearTimeout(to);if(useLan){lanFails=0;cameraOnline=true}authT=setTimeout(()=>{if(ws===w)w.close()},20000);greet()};
+ w.onmessage=e=>{if(connId!==id)return;if(typeof e.data==='string'){onText(e.data);return}if(!sess||!sess.ok||e.data.byteLength<2)return;const t=new Uint8Array(e.data,0,1)[0];if(t===1)onVideo(e.data);else if(t===2)onCamAudio(e.data);else if(t>=5&&t<=7)remote.onMessage(e.data)};
+ w.onclose=ev=>{clearTimeout(to);if(connId!==id)return;if(pairing&&(pairing.waiting||ev.code===4004)){failAuth(ev.code===4004?DENY.bad_code:'Pairing terputus / waktu habis');return}sess=null;if(lanMode){lanFails++;lanIdx++;if(lanFails>=2)lanBadUntil=Date.now()+Math.min(10000*2**Math.min(lanFails-2,4),120000);lanMode=false}
   ws=null;remote.reset();setConn('Menyambung ulang…');if(streaming)onStreamEnd();showWait();retrySoon()};w.onerror=()=>{}}
 function listen(){
  db.ref('.info/connected').on('value',s=>{fbConnected=!!s.val();if(fbConnected)setPresence(presenceWanted)});
  db.ref('cctv/tunnel').on('value',s=>{const v=s.val(),u=(v&&v.url)||null;if(u===tunnelUrl)return;tunnelUrl=u;retry=0;if(lanMode&&ws){showWait();return}closeWs();if(streaming)onStreamEnd();if(u||lanTarget())connectWs();showWait()});
- db.ref('cctv/camera').on('value',s=>{camInfoLoaded=true;cameraOnline=s.exists()||(lanMode&&!!ws&&ws.readyState===1);const v=s.val()||{},ni=v.ip||'',np=+v.port||0,ch=ni!==camIps||np!==camPort;camIps=ni;camPort=np;
-  if(!cameraOnline&&streaming)onStreamEnd();if(ch&&started){lanBadUntil=0;lanFails=0;if(lanTarget()&&(!ws||!lanMode))connectWs()}showWait()});
+ watchCam();
  let pt=0;setInterval(()=>{if(streaming&&Date.now()-lastFrameAt>5000){onStreamEnd();showWait()}if(started&&ws&&!lanMode&&camInfoLoaded&&++pt>=8){pt=0;probeLan()}},1000)}
 // uji LAN dengan WebSocket percobaan: relay tidak diputus sebelum LAN terbukti bisa
 function probeLan(){if(probing)return;const t=lanTarget(true);if(!t)return;const https=location.protocol==='https:';probing=true;let done=false,w;
  const fin=ok=>{if(done)return;done=true;probing=false;try{w.close()}catch(e){}if(ok){if(https)lanPerm='granted';if(started&&ws&&!lanMode)connectWs()}else{lanFails++;lanIdx++;lanBadUntil=Date.now()+Math.min(10000*2**Math.min(lanFails-1,4),120000)}};
  try{w=new WebSocket(t+'/ws?role=probe')}catch(e){probing=false;if(https){lanBlocked=true;lanBadUntil=Date.now()+60000;updateLanBtn()}return}
  w.onopen=()=>fin(true);w.onerror=()=>fin(false);w.onclose=()=>fin(false);setTimeout(()=>fin(false),(https&&lanPerm!=='granted')?25000:3000)}
-window.addEventListener('pagehide',()=>{try{db.ref('cctv/monitors/'+myId).remove()}catch(e){}});
+
 
 // ------------------------------------------------------------ panel info + baterai
 const fOld=ms=>{const d=new Date(ms);return p2(d.getDate())+'/'+p2(d.getMonth()+1)+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
@@ -395,21 +442,21 @@ let pending=null,pendT=null;
 function whenConnected(r){if(remote.ready()){r();return}pending=r;showProg('Menyambung ke kamera…',-1,false);clearTimeout(pendT);pendT=setTimeout(()=>{if(pending){pending=null;hideProg();toast('Kamera belum terhubung — perintah dibatalkan')}},20000)}
 function remoteCommand(label,send,ok){whenConnected(()=>{showProg(label+'…',-1,false);if(!send()){hideProg();toast('Kamera belum terhubung');return}const t0=Date.now();
  const poll=()=>{if(info&&ok(info)){hideProg();toast(label+' — berhasil');return}if(Date.now()-t0>8000){hideProg();toast('Kamera belum mengonfirmasi: '+label);return}setTimeout(poll,300)};setTimeout(poll,400)})}
-$('bcam').onclick=()=>{const i=info;if(!ws||!i){toast('Kamera belum terhubung');return}const toF=!i.front,av=toF?i.hasFront:i.hasBack,nh=!i.fh,nv=!i.fv;
+$('bcam').onclick=()=>{const i=info;if(!ws||!i){camMenu();return}const toF=!i.front,av=toF?i.hasFront:i.hasBack,nh=!i.fh,nv=!i.fv;
  dlg(`<h3>Kontrol kamera (remote)</h3><p>Kamera: ${esc(i.name||'(tanpa nama)')}\nSedang memakai kamera ${i.front?'DEPAN':'BELAKANG'}</p>
  <button class="b btn" id="k1" ${av?'':'disabled'}>${ic('camera-flip')} ${av?'Ganti ke kamera '+(toF?'depan':'belakang'):'Perangkat kamera tidak punya kamera '+(toF?'depan':'belakang')}</button>
  <button class="b btn" id="k2">${ic('swap-horizontal')} Flip horizontal: ${i.fh?'AKTIF':'mati'} (ketuk untuk ${i.fh?'mematikan':'mengaktifkan'})</button>
  <button class="b btn" id="k3">${ic('swap-vertical')} Flip vertikal: ${i.fv?'AKTIF':'mati'} (ketuk untuk ${i.fv?'mematikan':'mengaktifkan'})</button>
- <button class="b btn" id="k4">${ic('pencil')} Ubah nama kamera…</button><button class="b btn" id="k5">${ic('delete')} Hapus semua rekaman di kamera…</button><button class="b btn" id="k6" style="background:#555">Tutup</button>`);
+ <button class="b btn" id="k4">${ic('pencil')} Ubah nama kamera…</button><button class="b btn" id="k5">${ic('delete')} Hapus semua rekaman di kamera…</button><button class="b btn" id="k7">Ganti / tambah kamera…</button><button class="b btn" id="k6" style="background:#555">Tutup</button>`);$('k7').onclick=camMenu;
  $('k1').onclick=()=>{closeDlg();remoteCommand('Mengganti ke kamera '+(toF?'depan':'belakang'),()=>remote.setFacing(toF),x=>x.front===toF)};
  $('k2').onclick=()=>{closeDlg();remoteCommand('Flip horizontal '+(nh?'diaktifkan':'dimatikan'),()=>remote.setFlip(nh,i.fv),x=>x.fh===nh)};
  $('k3').onclick=()=>{closeDlg();remoteCommand('Flip vertikal '+(nv?'diaktifkan':'dimatikan'),()=>remote.setFlip(i.fh,nv),x=>x.fv===nv)};
  $('k4').onclick=()=>{dlg(`<h3>Nama kamera (maks. 40 karakter)</h3><input id="nm" maxlength="40" value="${esc(i.name)}"><button class="b btn" id="n1" style="background:#1a73e8">Lanjut</button><button class="b btn" id="n2" style="background:#555">Batal</button>`);$('n2').onclick=closeDlg;
-  $('n1').onclick=()=>{const nm=$('nm').value.trim().slice(0,40);closeDlg();if(confirm('Ubah nama kamera dari "'+(i.name||'(tanpa nama)')+'" menjadi "'+(nm||'(tanpa nama)')+'"?'))remoteCommand('Mengubah nama kamera',()=>remote.rename(nm),x=>x.name===nm)}};
+  $('n1').onclick=()=>{const nm=$('nm').value.trim().slice(0,40);closeDlg();askPw('Ubah nama kamera','rename',{name:nm})}};
  $('k5').onclick=()=>{closeDlg();askClear()};$('k6').onclick=closeDlg};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function askClear(){if(!confirm('Hapus semua rekaman di kamera?\n\nSeluruh rekaman di penyimpanan kamera akan dihapus dari jarak jauh dan tidak bisa dikembalikan.'))return;
- const o0=info?info.oldest:0,f0=info?info.frames:0;remoteCommand('Menghapus rekaman di kamera',()=>remote.clear(),x=>x.oldest!==o0||x.frames<f0||x.frames===0)}
+function askClear(){askPw('Hapus semua rekaman di kamera','clear')}
+
 
 // ------------------------------------------------------------ push-to-talk (tipe 3)
 let talkStream=null,talkNodes=null,talkReq=0;
@@ -718,6 +765,7 @@ async function encodeMp4(fr,au){const first=fr[0].ts;let bm=await createImageBit
 
 // ------------------------------------------------------------ mulai
 $('startbtn').onclick=()=>{$('start').remove();ac=new (window.AudioContext||window.webkitAudioContext)();ac.resume();gain=ac.createGain();gain.connect(ac.destination);applyVol();styleBtns();
- if(!AI_ON&&window.cocoSsd)cocoSsd.load().then(m=>model=m).catch(()=>{});started=true;lanPermWatch();listen();showWait();updateInfo();connectWs()};
+ if(!AI_ON&&window.cocoSsd)cocoSsd.load().then(m=>model=m).catch(()=>{});started=true;lanPermWatch();listen();showWait();updateInfo();connectWs();if(!curCam())camMenu()};
+$('bpick').onclick=camMenu;save();
 styleBtns();
 </script></body></html>
