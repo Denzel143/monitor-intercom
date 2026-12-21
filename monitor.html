@@ -270,14 +270,24 @@ function aesBlock(w,inp,s,t){const x=a=>((a<<1)^(a&128?27:0))&255;for(let i=0;i<
  for(let r=1;r<=14;r++){for(let c=0;c<4;c++)for(let y=0;y<4;y++)t[c*4+y]=SBOX[s[((c+y)&3)*4+y]];
   if(r<14)for(let c=0;c<16;c+=4){const a=t[c],b=t[c+1],d=t[c+2],e=t[c+3],all=a^b^d^e;t[c]^=all^x(a^b);t[c+1]^=all^x(b^d);t[c+2]^=all^x(d^e);t[c+3]^=all^x(e^a)}
   for(let i=0;i<16;i++)s[i]=t[i]^w[r*16+i]}return s}
-function frameCipher(key){const D=l=>hmac(key,'frame|'+l),inv=x=>{for(let i=1;i<256;i+=2)if(((x*i)&255)===1)return i},w=aesExpand(D('aes')),shift=D('caesar')[0],f=D('affine'),ai=inv(f[0]|1),b=f[1],h=D('hill'),h0=h[0]|1,h1=h[1]&254,h2=h[2],h3=h[3]|1,d=inv((h0*h3-h1*h2)&255),i0=(d*h3)&255,i1=(-d*h1)&255,i2=(-d*h2)&255,i3=(d*h0)&255;
- return(u,head)=>{if(u.length<head+17||u[head]!==0xE4)return null;const n=u.length-head-17,ctr=u.slice(head+1,head+17),s=new Uint8Array(16),t=new Uint8Array(16),out=new Uint8Array(head+n),p=out.subarray(head);out.set(u.subarray(0,head));
-  for(let o=0;o<n;o+=16){aesBlock(w,ctr,s,t);for(let i=0;i<16&&o+i<n;i++)p[o+i]=u[head+17+o+i]^s[i];for(let i=15;i>=0;i--){ctr[i]++;if(ctr[i])break}}
-  for(let i=0;i+1<n;i+=2){const x=p[i],y=p[i+1];p[i]=i0*x+i1*y;p[i+1]=i2*x+i3*y}
-  for(let i=0;i<n;i++)p[i]=ai*(p[i]-b)-shift;return out}}
-// pesan biner -> polos; null = dibuang
-function decodeMsg(buf){const u=new Uint8Array(buf),t=u[0];let head;if(t===1)head=1;else if(t===6&&u.length>21)head=21;else if(t===7&&u.length>13&&u[13]!==0x41)head=13;else return buf;
- const o=sess&&sess.frames&&sess.frames(u,head);return o?o.buffer:null}
+function frameCipher(key){const D=l=>hmac(key,'frame|'+l),inv=x=>{for(let i=1;i<256;i+=2)if(((x*i)&255)===1)return i},w=aesExpand(D('aes')),mw=aesExpand(D('mix')),shift=D('caesar')[0],f=D('affine'),a=f[0]|1,ai=inv(a),b=f[1],h=D('hill'),h0=h[0]|1,h1=h[1]&254,h2=h[2],h3=h[3]|1,d=inv((h0*h3-h1*h2)&255),i0=(d*h3)&255,i1=(-d*h1)&255,i2=(-d*h2)&255,i3=(d*h0)&255;
+ const stream=(k,iv,n)=>{const c=iv.slice(),s=new Uint8Array(16),t=new Uint8Array(16),o=new Uint8Array(n);for(let p=0;p<n;p+=16){aesBlock(k,c,s,t);o.set(n-p<16?s.subarray(0,n-p):s,p);for(let i=15;i>=0;i--){c[i]++;if(c[i])break}}return o};
+ const hill=(p,a0,a1,a2,a3)=>{for(let i=0;i+1<p.length;i+=2){const x=p[i],y=p[i+1];p[i]=a0*x+a1*y;p[i+1]=a2*x+a3*y}};
+ const unshuffle=(p,iv)=>{const r=new DataView(stream(mw,iv,p.length*4).buffer);for(let i=1;i<p.length;i++){const j=r.getUint32(4*i)%(i+1),t=p[i];p[i]=p[j];p[j]=t}};
+ return{
+  unwrap(u,head,mix){if(u.length<head+17||u[head]!==0xE4)return null;const n=u.length-head-17,iv=u.slice(head+1,head+17),ks=stream(w,iv,n),out=new Uint8Array(head+n),p=out.subarray(head);out.set(u.subarray(0,head));
+   for(let i=0;i<n;i++)p[i]=u[head+17+i]^ks[i];hill(p,i0,i1,i2,i3);for(let i=0;i<n;i++)p[i]=ai*(p[i]-b)-shift;if(mix)unshuffle(p,iv);return out},
+  wrap(u,head){const n=u.length-head,iv=crypto.getRandomValues(new Uint8Array(16)),p=u.slice(head);for(let i=0;i<n;i++)p[i]=a*((p[i]+shift)&255)+b;hill(p,h0,h1,h2,h3);const ks=stream(w,iv,n),out=new Uint8Array(head+17+n);out.set(u.subarray(0,head));out[head]=0xE4;out.set(iv,head+1);for(let i=0;i<n;i++)out[head+17+i]=p[i]^ks[i];return out}}}
+// pisahkan paket gabungan [panjang gambar][gambar]([ts][panjang][audio])* menjadi pesan biasa: audio dulu, lalu gambar
+function splitBundle(p,head){const live=head===1,v=new DataView(p.buffer),list=[];if(p.length<head+4)return list;const len=v.getInt32(head);let pos=head+4;if(len<0||len>p.length-pos)return list;
+ let img=null;if(len){img=new Uint8Array(head+len);img.set(p.subarray(0,head));img.set(p.subarray(pos,pos+len),head);pos+=len}
+ while(p.length-pos>=12){const n=v.getInt32(pos+8);if(n<0||n>p.length-pos-12)return[];const au=new Uint8Array((live?1:14)+n);if(live)au[0]=2;else{au.set(p.subarray(0,5));au.set(p.subarray(pos,pos+8),5);au[13]=0x41}au.set(p.subarray(pos+12,pos+12+n),au.length-n);list.push(au.buffer);pos+=12+n}
+ if(img)list.push(img.buffer);return list}
+// pesan biner kamera -> daftar pesan polos; kosong = dibuang
+function decodeMsg(buf){const u=new Uint8Array(buf),t=u[0],c=sess&&sess.frames;if(t===2)return[];
+ if(t===1||(t===7&&u.length>13)){const head=t===1?1:13,p=c&&c.unwrap(u,head,true);return p?splitBundle(p,head):[]}
+ if(t===6&&u.length>21){const p=c&&c.unwrap(u,21);return p?[p.buffer]:[]}
+ return[buf]}
 
 let store={monId:'',cams:[],cur:''};
 try{Object.assign(store,JSON.parse(localStorage.getItem('cctv_store')||'{}'))}catch(e){}
@@ -442,7 +452,7 @@ function connectWs(){clearTimeout(retryT);if(!started||(!pairing&&(atHome||!curC
  ws=w;w.binaryType='arraybuffer';lanMode=useLan;setPresence(!useLan);setConn(useLan?'Menyambung ke kamera (WiFi)…':'Menyambung…');showWait();
  const to=useLan?setTimeout(()=>{if(ws===w&&w.readyState!==1)try{w.close()}catch(e){}},4000):0;
  w.onopen=()=>{if(connId!==id)return;clearTimeout(to);if(useLan){lanFails=0;cameraOnline=true}authT=setTimeout(()=>{if(ws===w)w.close()},20000);greet()};
- w.onmessage=e=>{if(connId!==id)return;if(typeof e.data==='string'){onText(e.data);return}if(!sess||!sess.ok||e.data.byteLength<2)return;const d=decodeMsg(e.data);if(!d)return;const t=new Uint8Array(d,0,1)[0];if(t===1)onVideo(d);else if(t===2)onCamAudio(d);else if(t>=5&&t<=7)remote.onMessage(d)};
+ w.onmessage=e=>{if(connId!==id)return;if(typeof e.data==='string'){onText(e.data);return}if(!sess||!sess.ok||e.data.byteLength<2)return;for(const d of decodeMsg(e.data)){const t=new Uint8Array(d,0,1)[0];if(t===1)onVideo(d);else if(t===2)onCamAudio(d);else if(t>=5&&t<=7)remote.onMessage(d)}};
  w.onclose=ev=>{clearTimeout(to);if(connId!==id)return;if(pairing&&(pairing.waiting||ev.code===4004)){failAuth(ev.code===4004?DENY.bad_code:'Pairing terputus / waktu habis');return}sess=null;if(lanMode){lanFails++;lanIdx++;if(lanFails>=2)lanBadUntil=Date.now()+Math.min(10000*2**Math.min(lanFails-2,4),120000);lanMode=false}
   ws=null;remote.reset();setConn('Menyambung ulang…');if(streaming)onStreamEnd();showWait();retrySoon()};w.onerror=()=>{}}
 function listen(){
@@ -502,7 +512,7 @@ async function startTalk(){if(isTalking)return;isTalking=true;const my=++talkReq
  try{const st=await navigator.mediaDevices.getUserMedia({audio:true});if(!isTalking||my!==talkReq){st.getTracks().forEach(t=>t.stop());return}talkStream=st;if(ac.state==='suspended')ac.resume();
   const s=ac.createMediaStreamSource(st),p=ac.createScriptProcessor(4096,1,1),m=ac.createGain();m.gain.value=0;s.connect(p);p.connect(m);m.connect(ac.destination);
   p.onaudioprocess=e=>{if(!ws||ws.readyState!==1)return;const inp=e.inputBuffer.getChannelData(0),r=Math.max(1,Math.round(ac.sampleRate/22050)),n=Math.floor(inp.length/r),pcm=new Int16Array(n);
-   for(let i=0;i<n;i++){let a=0;for(let j=0;j<r;j++)a+=inp[i*r+j];pcm[i]=Math.max(-1,Math.min(1,a/r))*32767}const rate=Math.round(ac.sampleRate/r);ws.send(new Blob([new Uint8Array([3,rate&255,rate>>8]),pcm]))};talkNodes={s,p,m}}
+   for(let i=0;i<n;i++){let a=0;for(let j=0;j<r;j++)a+=inp[i*r+j];pcm[i]=Math.max(-1,Math.min(1,a/r))*32767}const rate=Math.round(ac.sampleRate/r);if(sess&&sess.frames){const m=new Uint8Array(3+pcm.byteLength);m.set([3,rate&255,rate>>8]);m.set(new Uint8Array(pcm.buffer,0,pcm.byteLength),3);ws.send(sess.frames.wrap(m,1))}};talkNodes={s,p,m}}
  catch(e){isTalking=false;$('btalk').classList.remove('act');applyVol();toast('Izinkan mikrofon lalu tahan tombol lagi')}}
 function stopTalk(){if(!isTalking)return;isTalking=false;talkReq++;$('btalk').classList.remove('act');stopMic();applyVol()}
 $('btalk').addEventListener('pointerdown',e=>{e.preventDefault();$('btalk').setPointerCapture(e.pointerId);startTalk()});
